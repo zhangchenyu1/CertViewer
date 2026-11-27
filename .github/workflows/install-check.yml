@@ -54,6 +54,10 @@ jobs:
             runner: windows-2025
             artifact: certviewer-windows-x86_64
             arch: x86_64
+          - name: Windows 11 ARM64 with x64 installer
+            runner: windows-11-arm
+            artifact: certviewer-windows-x86_64
+            arch: arm64
           - name: Ubuntu 22.04 x64
             runner: ubuntu-22.04
             artifact: certviewer-linux-x86_64

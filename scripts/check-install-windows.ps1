@@ -5,6 +5,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Get-ComputerInfo -Property WindowsProductName, OsName, OsBuildNumber, OsArchitecture
+Write-Output ('Host architecture: ' + [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)
 $installer = Get-Item -LiteralPath (Join-Path $PackageDirectory "CertViewer-$Version-windows-x64.exe")
 Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256
 $signature = Get-AuthenticodeSignature -LiteralPath $installer.FullName
@@ -20,6 +21,18 @@ if ($installation.ExitCode -ne 0) {
 }
 
 $binary = Get-Item -LiteralPath (Join-Path $destination 'certviewer.exe')
+$reader = [System.IO.BinaryReader]::new([System.IO.File]::OpenRead($binary.FullName))
+try {
+    $reader.BaseStream.Position = 0x3c
+    $peOffset = $reader.ReadInt32()
+    $reader.BaseStream.Position = $peOffset
+    if ($reader.ReadUInt32() -ne 0x00004550 -or $reader.ReadUInt16() -ne 0x8664) {
+        throw 'Expected an x64 PE executable'
+    }
+    Write-Output 'Installed application architecture: x64'
+} finally {
+    $reader.Dispose()
+}
 $signature = Get-AuthenticodeSignature -LiteralPath $binary.FullName
 Write-Output "Installed executable Authenticode status: $($signature.Status)"
 $viewer = Start-Process -FilePath $binary.FullName -PassThru
