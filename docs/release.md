@@ -28,7 +28,7 @@
 
 1. 在 `package.json` 提升版本并同步 npm 锁文件，在 `CHANGELOG.md` 添加 `## 版本号` 一节。应用和 CLI 显示同一版本。
 2. 打并推送与该版本对应的 `v` 标签。平台签名、Tauri 更新签名和三端包齐全后，Actions 汇总生成 `latest.json`、`SHA256SUMS.txt`，上传到草稿 Release。
-3. 验收安装和升级。将草稿发布为最新版。README 的下载链接和正式应用的更新地址会跟随最新的正式 Release。
+3. 验收安装和升级。将草稿发布为最新版。正式应用的更新地址会跟随最新的正式 Release。README 的「所有版本」入口展示已发布版本。
 4. 遇到严重回归时暂停分发问题版本，再用更高版本号发布修复。已有用户可用对应平台安装包离线恢复。
 
 正式 Release 中 macOS 的 DMG 用于安装，`.app.tar.gz` 用于应用更新。Windows 的 NSIS 和 Linux 的 AppImage 同时用于首次安装与更新。macOS 两种架构共用 Universal 更新包。

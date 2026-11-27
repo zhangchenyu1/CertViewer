@@ -2,11 +2,11 @@
 
 跨平台离线 X.509 证书查看器。支持 SM2、RSA 和 ECDSA，用于查看证书字段、比对签名与加密双证书、排查 ASN.1 编码。
 
-[下载预览包](https://github.com/zhangchenyu1/CertViewer/actions/runs/45982108513#artifacts) · [正式版发布记录](https://github.com/zhangchenyu1/CertViewer/releases) · [发布流程](docs/release.md) · [更新记录](CHANGELOG.md)
+[下载预览包](https://github.com/zhangchenyu1/CertViewer/releases/tag/0.1.0-preview.1) · [所有版本](https://github.com/zhangchenyu1/CertViewer/releases) · [发布流程](docs/release.md) · [更新记录](CHANGELOG.md)
 
 ## 安装
 
-正式安装包会随 GitHub Release 提供。开发期间可通过构建成功的 GitHub Actions 任务下载测试安装包。
+在 GitHub Releases 的 Assets 区下载各平台安装包。预览版的签名状态和验收范围见发布说明。
 
 | 平台 | 目标范围 | 操作 |
 | --- | --- | --- |
