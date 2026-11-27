@@ -1,0 +1,115 @@
+name: CertViewer installation checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Successful CertViewer packages run ID
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.source.outputs.version }}
+    steps:
+      - name: Verify package provenance
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID")
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .conclusion == "success" and
+            .path == ".github/workflows/packages.yml" and
+            .head_repository.full_name == $repo and
+            .head_branch == "main" and
+            (.head_sha | test("^[0-9a-f]{40}$"))
+          ' <<< "$run"
+          commit=$(jq -r .head_sha <<< "$run")
+          version=$(gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$commit" --jq .content |
+            base64 --decode | jq -er .version)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          printf 'Source run %s, commit %s, version %s\n' "$SOURCE_RUN_ID" "$commit" "$version"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+  install:
+    name: ${{ matrix.name }}
+    needs: source
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows Server 2025 x64
+            runner: windows-2025
+            artifact: certviewer-windows-x86_64
+            arch: x86_64
+          - name: Ubuntu 22.04 x64
+            runner: ubuntu-22.04
+            artifact: certviewer-linux-x86_64
+            arch: x86_64
+          - name: Ubuntu 24.04 x64
+            runner: ubuntu-24.04
+            artifact: certviewer-linux-x86_64
+            arch: x86_64
+          - name: macOS 15 Apple Silicon
+            runner: macos-15
+            artifact: certviewer-darwin-universal
+            arch: arm64
+          - name: macOS 15 Intel
+            runner: macos-15-intel
+            artifact: certviewer-darwin-universal
+            arch: x86_64
+    env:
+      PACKAGE_VERSION: ${{ needs.source.outputs.version }}
+      EXPECTED_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: ${{ matrix.artifact }}
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/certviewer-packages
+
+      - name: Install and launch on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./scripts/check-install-windows.ps1 -PackageDirectory (Join-Path $env:RUNNER_TEMP 'certviewer-packages') -Version $env:PACKAGE_VERSION
+
+      - name: Install desktop runtime requirements
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          source /etc/os-release
+          case "$VERSION_ID" in
+            22.04) fuse=libfuse2 ;;
+            24.04) fuse=libfuse2t64 ;;
+            *) exit 1 ;;
+          esac
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "$fuse" xvfb xauth x11-utils
+
+      - name: Launch the AppImage
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          bash scripts/check-install-linux.sh "$RUNNER_TEMP/certviewer-packages/CertViewer-$PACKAGE_VERSION-linux-x64.AppImage"
+
+      - name: Copy the app from the disk image and launch
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          bash scripts/check-install-macos.sh "$RUNNER_TEMP/certviewer-packages/CertViewer-$PACKAGE_VERSION-macOS-universal.dmg" "$EXPECTED_ARCH"
