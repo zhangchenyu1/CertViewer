@@ -42,7 +42,7 @@ test('三平台资产齐全后才生成清单，两种 macOS 架构指向同一�
 
 test('预览版需要三端安装包，生成校验值及验收链接', async () => {
   const output = await mkdtemp(join(tmpdir(), 'certviewer-preview-'))
-  const settings = { output, version: '0.1.0', tag: 'v0.1.0-preview.1', repository: 'example/CertViewer', verificationRun: '12345' }
+  const settings = { output, version: '0.1.0', tag: '0.1.0-preview.1', repository: 'example/CertViewer', verificationRun: '12345' }
   try {
     const installers = [
       'CertViewer-0.1.0-linux-x64.AppImage', 'CertViewer-0.1.0-macOS-universal.dmg', 'CertViewer-0.1.0-windows-x64.exe',

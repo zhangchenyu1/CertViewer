@@ -145,9 +145,9 @@ export async function assembleRelease({ output, version, tag, repository, publis
 
 export async function assemblePreview({ output, version, tag, repository, verificationRun }) {
   requireRepository(repository)
-  const prefix = 'v' + version + '-preview.'
+  const prefix = version + '-preview.'
   if (!/^\d+\.\d+\.\d+$/.test(version) || !tag?.startsWith(prefix) || !/^[1-9]\d*$/.test(tag.slice(prefix.length))) {
-    throw new Error('预览标签须为 v<版本号>-preview.<序号>')
+    throw new Error('预览标签须为 <版本号>-preview.<序号>')
   }
   if (!/^\d+$/.test(verificationRun ?? '')) {
     throw new Error('需要安装验收运行编号')

@@ -63,7 +63,7 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           gh run view "$VERIFICATION_RUN_ID" --repo "$GITHUB_REPOSITORY" --log > "$RUNNER_TEMP/install-check.log"
           grep -F "Source run $SOURCE_RUN_ID, commit $commit, version $version" "$RUNNER_TEMP/install-check.log" >/dev/null
-          printf 'commit=%s\nversion=%s\ntag=v%s-preview.%s\n' "$commit" "$version" "$version" "$PREVIEW_NUMBER" >> "$GITHUB_OUTPUT"
+          printf 'commit=%s\nversion=%s\ntag=%s-preview.%s\n' "$commit" "$version" "$version" "$PREVIEW_NUMBER" >> "$GITHUB_OUTPUT"
 
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
@@ -89,18 +89,15 @@ jobs:
           SOURCE_COMMIT: ${{ steps.origin.outputs.commit }}
         run: |
           set -euo pipefail
-          if tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$PREVIEW_TAG" --jq .object.sha 2>/dev/null); then
-            [[ "$tag_commit" == "$SOURCE_COMMIT" ]]
-          fi
+          tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$PREVIEW_TAG" --jq .object.sha)
+          [[ "$tag_commit" == "$SOURCE_COMMIT" ]]
 
-          if existing=$(gh release view "$PREVIEW_TAG" --json isDraft,isPrerelease,targetCommitish 2>/dev/null); then
-            jq -e --arg commit "$SOURCE_COMMIT" '
-              .isDraft and .isPrerelease and .targetCommitish == $commit
-            ' <<< "$existing"
+          if existing=$(gh release view "$PREVIEW_TAG" --json isDraft,isPrerelease 2>/dev/null); then
+            jq -e '.isDraft and .isPrerelease' <<< "$existing"
             gh release edit "$PREVIEW_TAG" --notes-file .release/preview-notes.md
           else
-            gh release create "$PREVIEW_TAG" --draft --prerelease --latest=false \
-              --target "$SOURCE_COMMIT" --title "CertViewer $PREVIEW_TAG" --notes-file .release/preview-notes.md
+            gh release create "$PREVIEW_TAG" --verify-tag --draft --prerelease --latest=false \
+              --title "CertViewer $PREVIEW_TAG" --notes-file .release/preview-notes.md
           fi
 
           mapfile -t names < .release/preview-files.txt

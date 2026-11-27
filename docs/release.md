@@ -8,7 +8,7 @@
 
 ## 公开预览版
 
-用 **CertViewer installation checks** 验收构建任务的三端安装包。通过后运行 **Publish CertViewer preview**，填入构建和验收编号以及预览序号。流程核对两次运行对应同一批文件，上传三个安装包和 `SHA256SUMS.txt`，再公开 GitHub 预览版，例如 `v0.1.0-preview.1`。
+用 **CertViewer installation checks** 验收构建任务的三端安装包。通过后用仓库维护者身份为该次构建的提交创建并推送预览标签，再运行 **Publish CertViewer preview**，填入构建和验收编号以及预览序号。流程核对两次运行对应同一批文件，上传三个安装包和 `SHA256SUMS.txt`，再公开 GitHub 预览版，例如 `0.1.0-preview.1`。
 
 预览版的发布页记录签名状态和验收结果，用户可手动下载及升级。正式应用的稳定更新从正式 Release 读取签名更新清单。
 
