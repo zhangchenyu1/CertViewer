@@ -14,7 +14,7 @@
 | macOS | macOS 13+，Apple Silicon 与 Intel | 打开 Universal DMG，将 CertViewer 拖入「应用程序」。 |
 | Linux | Ubuntu 22.04、24.04 x64 | 将 AppImage 放在可写目录，赋予执行权限后运行。 |
 
-Ubuntu 的 AppImage 需要 FUSE 2 兼容库。Ubuntu 22.04 和 24.04 分别使用软件包 `libfuse2` 和 `libfuse2t64`。 [AppImage FUSE 说明](https://docs.appimage.org/user-guide/troubleshooting/fuse.html)
+Ubuntu 的 AppImage 需要 FUSE 2 兼容库。Ubuntu 22.04 和 24.04 分别使用软件包 `libfuse2` 和 `libfuse2t64`。最小系统如提示缺少 `libEGL.so.1`，需安装 `libegl1`。 [AppImage FUSE 说明](https://docs.appimage.org/user-guide/troubleshooting/fuse.html)
 
 ## 查看证书
 
