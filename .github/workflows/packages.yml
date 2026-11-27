@@ -139,7 +139,7 @@ jobs:
           app="target/$PACKAGE_TARGET/release/bundle/macos/CertViewer.app"
           codesign --verify --deep --strict "$app"
           xcrun stapler validate "$app"
-          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/certviewer"
+          lipo "$app/Contents/MacOS/certviewer" -verify_arch arm64 x86_64
 
       - name: Check Windows installer signature
         if: github.ref_type == 'tag' && runner.os == 'Windows'

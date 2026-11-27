@@ -35,7 +35,7 @@ ditto "$volume/CertViewer.app" "$app"
 hdiutil detach "$volume"
 mounted=no
 binary="$app/Contents/MacOS/certviewer"
-lipo -verify_arch arm64 x86_64 "$binary"
+lipo "$binary" -verify_arch arm64 x86_64
 codesign -dvv "$app" 2>&1 || true
 if codesign --verify --deep --strict "$app"; then
   printf 'Code signature integrity: pass\n'

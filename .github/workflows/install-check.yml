@@ -100,7 +100,7 @@ jobs:
             *) exit 1 ;;
           esac
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends "$fuse" xvfb xauth x11-utils
+          sudo apt-get install -y --no-install-recommends "$fuse" libegl1 xvfb xauth x11-utils
 
       - name: Launch the AppImage
         if: runner.os == 'Linux'
