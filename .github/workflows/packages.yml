@@ -3,7 +3,7 @@ name: CertViewer packages
 on:
   push:
     branches: [main]
-    tags: ['v*']
+    tags: ['v*', '!v*-preview.*']
   pull_request:
   workflow_dispatch:
 

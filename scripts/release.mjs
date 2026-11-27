@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -143,6 +143,51 @@ export async function assembleRelease({ output, version, tag, repository, publis
   return notes
 }
 
+export async function assemblePreview({ output, version, tag, repository, verificationRun }) {
+  requireRepository(repository)
+  const prefix = 'v' + version + '-preview.'
+  if (!/^\d+\.\d+\.\d+$/.test(version) || !tag?.startsWith(prefix) || !/^[1-9]\d*$/.test(tag.slice(prefix.length))) {
+    throw new Error('预览标签须为 v<版本号>-preview.<序号>')
+  }
+  if (!/^\d+$/.test(verificationRun ?? '')) {
+    throw new Error('需要安装验收运行编号')
+  }
+
+  const installers = Object.values(targets).map((target) => {
+    const { installer } = assetNames(target, version)
+    return { name: installer, label: target.label }
+  })
+  const files = installers.map(item => item.name).sort()
+  const checksums = []
+  for (const file of files) {
+    const path = join(output, file)
+    const details = await stat(path)
+    if (!details.isFile() || details.size === 0) throw new Error(file + ' 缺少有效安装包')
+    checksums.push(await checksum(path))
+  }
+  await writeFile(join(output, 'SHA256SUMS.txt'), checksums.join('\n') + '\n')
+
+  const download = releaseUrl(repository) + '/download/' + tag + '/'
+  const notes = [
+    '## 下载和安装',
+    '',
+    ...installers.map(item => '- [' + item.label + '](' + download + encodeURIComponent(item.name) + ')'),
+    '- [SHA-256 校验值](' + download + 'SHA256SUMS.txt)',
+    '',
+    'Windows 双击 NSIS 安装包，macOS 从 DMG 将应用拖入「应用程序」，Linux 赋予 AppImage 执行权限后运行。',
+    '',
+    '在 Ubuntu 最小系统中，若缺少 EGL 运行库，安装 libegl1。Ubuntu 22.04 与 24.04 的 FUSE 2 兼容包分别是 libfuse2 和 libfuse2t64。',
+    '',
+    '## 预览版状态',
+    '',
+    'Windows 安装包和程序尚无 Authenticode 签名。macOS 应用使用临时签名，Gatekeeper 检查未通过。预览版通过 Releases 手动下载升级。',
+    '',
+    '[安装与启动验收记录](https://github.com/' + repository + '/actions/runs/' + verificationRun + ')',
+    '',
+  ].join('\n')
+  return { notes, files: [...files, 'SHA256SUMS.txt'] }
+}
+
 async function main() {
   const [command, ...args] = process.argv.slice(2)
   const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
@@ -171,8 +216,17 @@ async function main() {
       await writeFile(args[1], notes)
       break
     }
+    case 'assemble-preview': {
+      const [output, notesPath, previewTag, previewVersion, verificationRun] = args
+      const { notes, files } = await assemblePreview({
+        output, version: previewVersion, tag: previewTag, repository, verificationRun,
+      })
+      await writeFile(notesPath, notes)
+      process.stdout.write(files.join('\n') + '\n')
+      break
+    }
     default:
-      throw new Error('用法：release.mjs config <覆盖配置> | stage <平台> <bundle> <输出目录> <signed|preview> | assemble <输出目录> <发布说明>')
+      throw new Error('用法：release.mjs config <覆盖配置> | stage <平台> <bundle> <输出目录> <signed|preview> | assemble <输出目录> <发布说明> | assemble-preview <输出目录> <发布说明> <预览标签> <版本号> <验收编号>')
   }
 }
 

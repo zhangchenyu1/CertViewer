@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { assembleRelease, buildConfiguration } from './release.mjs'
+import { assemblePreview, assembleRelease, buildConfiguration } from './release.mjs'
 
 test('发布配置使用正式渠道和独立的更新公钥', () => {
   const config = buildConfiguration({ repository: 'example/CertViewer', publicKey: 'dGVzdA==' })
@@ -35,6 +35,28 @@ test('三平台资产齐全后才生成清单，两种 macOS 架构指向同一�
     assert.match(await readFile(join(output, 'SHA256SUMS.txt'), 'utf8'), /^[a-f0-9]{64}  latest\.json$/m)
     await rm(join(output, 'CertViewer-0.1.0-linux-x64.AppImage.sig'))
     await assert.rejects(assembleRelease(settings), { code: 'ENOENT' })
+  } finally {
+    await rm(output, { recursive: true })
+  }
+})
+
+test('预览版需要三端安装包，生成校验值及验收链接', async () => {
+  const output = await mkdtemp(join(tmpdir(), 'certviewer-preview-'))
+  const settings = { output, version: '0.1.0', tag: 'v0.1.0-preview.1', repository: 'example/CertViewer', verificationRun: '12345' }
+  try {
+    const installers = [
+      'CertViewer-0.1.0-linux-x64.AppImage', 'CertViewer-0.1.0-macOS-universal.dmg', 'CertViewer-0.1.0-windows-x64.exe',
+    ]
+    for (const name of installers.slice(0, -1)) await writeFile(join(output, name), name)
+    await assert.rejects(assemblePreview(settings), { code: 'ENOENT' })
+    await writeFile(join(output, installers.at(-1)), 'installer')
+    await assert.rejects(assemblePreview({ ...settings, tag: 'v0.1.0' }), /预览标签/)
+    const { files, notes } = await assemblePreview(settings)
+    assert.deepEqual(files, [...installers, 'SHA256SUMS.txt'])
+    assert.match(notes, /\/actions\/runs\/12345/)
+    const checksums = (await readFile(join(output, 'SHA256SUMS.txt'), 'utf8')).trim().split('\n')
+    assert.deepEqual(checksums.map(line => line.slice(66)), installers)
+    await assert.rejects(readFile(join(output, 'latest.json')), { code: 'ENOENT' })
   } finally {
     await rm(output, { recursive: true })
   }

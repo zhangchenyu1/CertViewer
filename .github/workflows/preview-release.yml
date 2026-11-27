@@ -1,0 +1,116 @@
+name: Publish CertViewer preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Successful CertViewer packages run ID
+        required: true
+        type: string
+      verification_run_id:
+        description: Successful installation check run ID for the same packages
+        required: true
+        type: string
+      preview_number:
+        description: Preview sequence for this version
+        default: '1'
+        required: true
+        type: string
+
+concurrency:
+  group: publish-certviewer-preview
+  cancel-in-progress: false
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22'
+
+      - name: Match the build to its installation checks
+        id: origin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          VERIFICATION_RUN_ID: ${{ inputs.verification_run_id }}
+          PREVIEW_NUMBER: ${{ inputs.preview_number }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$VERIFICATION_RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$PREVIEW_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          build=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID")
+          verified=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFICATION_RUN_ID")
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .conclusion == "success" and .path == ".github/workflows/packages.yml" and
+            .head_branch == "main" and .head_repository.full_name == $repo and
+            (.head_sha | test("^[0-9a-f]{40}$"))
+          ' <<< "$build"
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .conclusion == "success" and .path == ".github/workflows/install-check.yml" and
+            .head_branch == "main" and .head_repository.full_name == $repo
+          ' <<< "$verified"
+          commit=$(jq -r .head_sha <<< "$build")
+          version=$(gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$commit" --jq .content |
+            base64 --decode | jq -er .version)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh run view "$VERIFICATION_RUN_ID" --repo "$GITHUB_REPOSITORY" --log > "$RUNNER_TEMP/install-check.log"
+          grep -F "Source run $SOURCE_RUN_ID, commit $commit, version $version" "$RUNNER_TEMP/install-check.log" >/dev/null
+          printf 'commit=%s\nversion=%s\ntag=v%s-preview.%s\n' "$commit" "$version" "$version" "$PREVIEW_NUMBER" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: certviewer-*
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+          path: .release/preview
+          merge-multiple: true
+
+      - name: Prepare package list, notes and checksums
+        env:
+          PREVIEW_TAG: ${{ steps.origin.outputs.tag }}
+          PACKAGE_VERSION: ${{ steps.origin.outputs.version }}
+          VERIFICATION_RUN_ID: ${{ inputs.verification_run_id }}
+        run: |
+          node scripts/release.mjs assemble-preview .release/preview .release/preview-notes.md \
+            "$PREVIEW_TAG" "$PACKAGE_VERSION" "$VERIFICATION_RUN_ID" > .release/preview-files.txt
+
+      - name: Upload and publish the preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_TAG: ${{ steps.origin.outputs.tag }}
+          SOURCE_COMMIT: ${{ steps.origin.outputs.commit }}
+        run: |
+          set -euo pipefail
+          if tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$PREVIEW_TAG" --jq .object.sha 2>/dev/null); then
+            [[ "$tag_commit" == "$SOURCE_COMMIT" ]]
+          fi
+
+          if existing=$(gh release view "$PREVIEW_TAG" --json isDraft,isPrerelease,targetCommitish 2>/dev/null); then
+            jq -e --arg commit "$SOURCE_COMMIT" '
+              .isDraft and .isPrerelease and .targetCommitish == $commit
+            ' <<< "$existing"
+            gh release edit "$PREVIEW_TAG" --notes-file .release/preview-notes.md
+          else
+            gh release create "$PREVIEW_TAG" --draft --prerelease --latest=false \
+              --target "$SOURCE_COMMIT" --title "CertViewer $PREVIEW_TAG" --notes-file .release/preview-notes.md
+          fi
+
+          mapfile -t names < .release/preview-files.txt
+          packages=()
+          for name in "${names[@]}"; do
+            packages+=(".release/preview/$name")
+          done
+          gh release upload "$PREVIEW_TAG" "${packages[@]}" --clobber
+          expected=$(jq -Rsc 'split("\n") | map(select(length > 0)) | sort' .release/preview-files.txt)
+          gh release view "$PREVIEW_TAG" --json assets,isDraft,isPrerelease | jq -e --argjson names "$expected" '
+            .isDraft and .isPrerelease and ([.assets[] | select(.size > 0) | .name] | sort) == $names
+          '
+          gh release edit "$PREVIEW_TAG" --draft=false --prerelease --latest=false

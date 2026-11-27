@@ -6,6 +6,12 @@
 
 从下载的安装包开始验收。在 Windows 11 x64、Apple Silicon 和 Intel Mac、Ubuntu 22.04 和 24.04 x64 上检查首次运行、断网打开 SM2/CRL/PKCS#7、旧版到新版的覆盖安装。更新构建还要验证升级、重启、错误签名拒绝和网络中断。
 
+## 公开预览版
+
+用 **CertViewer installation checks** 验收构建任务的三端安装包。通过后运行 **Publish CertViewer preview**，填入构建和验收编号以及预览序号。流程核对两次运行对应同一批文件，上传三个安装包和 `SHA256SUMS.txt`，再公开 GitHub 预览版，例如 `v0.1.0-preview.1`。
+
+预览版的发布页记录签名状态和验收结果，用户可手动下载及升级。正式应用的稳定更新从正式 Release 读取签名更新清单。
+
 ## 配置正式包签名
 
 在仓库的 **Settings → Secrets and variables → Actions** 配置以下值。正式更新签名私钥与平台签名凭据分别保管，只公开更新公钥。
