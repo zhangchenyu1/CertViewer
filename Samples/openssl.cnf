@@ -1,0 +1,56 @@
+[ ca ]
+default_ca = CA_default
+
+[ CA_default ]
+dir               = ./demoCA
+certs             = $dir/certs
+new_certs_dir     = $dir/newcerts
+database          = $dir/index.txt
+serial            = $dir/serial
+crlnumber         = $dir/crlnumber
+crl               = $dir/crl.pem
+private_key       = $dir/private/ca.key
+certificate       = ca.pem
+default_days      = 3650
+default_crl_days  = 30
+default_md        = sm3
+policy            = policy_any
+unique_subject    = no
+crl_extensions    = crl_ext
+
+[ policy_any ]
+countryName            = optional
+stateOrProvinceName    = optional
+localityName           = optional
+organizationName       = optional
+organizationalUnitName = optional
+commonName             = supplied
+emailAddress           = optional
+
+[ req ]
+distinguished_name = dn
+prompt = no
+[ dn ]
+
+[ v3_sign ]
+basicConstraints       = critical,CA:false
+keyUsage               = critical,digitalSignature,nonRepudiation
+extendedKeyUsage       = clientAuth,emailProtection
+subjectKeyIdentifier   = hash
+authorityKeyIdentifier = keyid:always
+subjectAltName         = @alt_names
+crlDistributionPoints  = URI:http://crl.example.cn/root.crl
+authorityInfoAccess    = caIssuers;URI:http://www.example.cn/root.crt,OCSP;URI:http://ocsp.example.cn
+[ alt_names ]
+DNS.1   = zhangsan.example.cn
+IP.1    = 10.10.10.8
+email.1 = zhangsan@example.cn
+
+[ v3_enc ]
+basicConstraints       = critical,CA:false
+keyUsage               = critical,keyEncipherment,dataEncipherment,keyAgreement
+subjectKeyIdentifier   = hash
+authorityKeyIdentifier = keyid:always
+
+[ crl_ext ]
+authorityKeyIdentifier = keyid:always

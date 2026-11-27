@@ -1,0 +1,17 @@
+/.toolchain/
+/node_modules/
+/dist/
+/target/
+/src-tauri/gen/
+/Build/
+/.release/
+/Samples/demoCA/
+/Samples/rsa-roots.pem
+.DS_Store
+.env
+.env.*
+*.key
+*.csr
+*.p12
+*.pfx
+*.p8

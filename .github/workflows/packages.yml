@@ -1,0 +1,193 @@
+name: CertViewer packages
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    name: Package ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x86_64
+            runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            bundles: nsis
+          - platform: darwin-universal
+            runner: macos-15
+            target: universal-apple-darwin
+            bundles: app,dmg
+          - platform: linux-x86_64
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            bundles: appimage
+    defaults:
+      run:
+        shell: bash
+    env:
+      PACKAGE_PLATFORM: ${{ matrix.platform }}
+      PACKAGE_TARGET: ${{ matrix.target }}
+      PACKAGE_BUNDLES: ${{ matrix.bundles }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+          rustup default stable
+          if [[ "$PACKAGE_PLATFORM" == "darwin-universal" ]]; then
+            rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          else
+            rustup target add "$PACKAGE_TARGET"
+          fi
+
+      - name: Install Linux packaging dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libfuse2 patchelf
+
+      - name: Verify source
+        run: |
+          npm ci --no-audit --no-fund
+          npm run test:release
+          cargo fmt --all -- --check
+          cargo test --locked -p certviewer-core
+
+      - name: Import Windows code signing certificate
+        if: github.ref_type == 'tag' && runner.os == 'Windows'
+        shell: pwsh
+        env:
+          CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if (-not $env:CERTIFICATE_BASE64) { throw "Missing WINDOWS_CERTIFICATE_BASE64" }
+          $certificatePath = Join-Path $env:RUNNER_TEMP 'certviewer-signing.pfx'
+          try {
+            [IO.File]::WriteAllBytes($certificatePath, [Convert]::FromBase64String($env:CERTIFICATE_BASE64))
+            $password = ConvertTo-SecureString $env:CERTIFICATE_PASSWORD -AsPlainText -Force
+            $certificate = @(Import-PfxCertificate -FilePath $certificatePath -Password $password -CertStoreLocation 'Cert:\CurrentUser\My')
+            $signer = @($certificate | Where-Object { $_.HasPrivateKey })
+            if ($signer.Count -ne 1) { throw "Expected one code signing identity with a private key" }
+            "WINDOWS_CERTIFICATE_THUMBPRINT=$($signer[0].Thumbprint)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          } finally {
+            if (Test-Path $certificatePath) { Remove-Item -LiteralPath $certificatePath }
+          }
+
+      - name: Prepare macOS notarization key
+        if: github.ref_type == 'tag' && runner.os == 'macOS'
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          test -n "$APPLE_API_KEY"
+          test -n "$APPLE_API_KEY_P8"
+          umask 077
+          key_path="$RUNNER_TEMP/CertViewer-NotaryKey.p8"
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$key_path"
+          printf 'APPLE_API_KEY_PATH=%s\n' "$key_path" >> "$GITHUB_ENV"
+
+      - name: Build signed release packages
+        if: github.ref_type == 'tag'
+        env:
+          TAURI_UPDATER_PUBLIC_KEY: ${{ vars.TAURI_UPDATER_PUBLIC_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_API_ISSUER: ${{ runner.os == 'macOS' && secrets.APPLE_API_ISSUER || '' }}
+          APPLE_API_KEY: ${{ runner.os == 'macOS' && secrets.APPLE_API_KEY || '' }}
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          test -n "$TAURI_SIGNING_PRIVATE_KEY"
+          if [[ "$PACKAGE_PLATFORM" == "darwin-universal" ]]; then
+            test -n "$APPLE_CERTIFICATE"
+            test -n "$APPLE_SIGNING_IDENTITY"
+            test -n "$APPLE_API_ISSUER"
+            test -n "$APPLE_API_KEY"
+            test -s "$APPLE_API_KEY_PATH"
+          fi
+          node scripts/release.mjs config .release/tauri.release.json
+          npm run tauri -- build --config .release/tauri.release.json --target "$PACKAGE_TARGET" --bundles "$PACKAGE_BUNDLES" -- --locked
+          node scripts/release.mjs stage "$PACKAGE_PLATFORM" "target/$PACKAGE_TARGET/release/bundle" .release/assets signed
+
+      - name: Build test installation packages
+        if: github.ref_type != 'tag'
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          npm run tauri -- build --target "$PACKAGE_TARGET" --bundles "$PACKAGE_BUNDLES" -- --locked
+          node scripts/release.mjs stage "$PACKAGE_PLATFORM" "target/$PACKAGE_TARGET/release/bundle" .release/assets preview
+
+      - name: Check macOS signatures and notarization
+        if: github.ref_type == 'tag' && runner.os == 'macOS'
+        run: |
+          app="target/$PACKAGE_TARGET/release/bundle/macos/CertViewer.app"
+          codesign --verify --deep --strict "$app"
+          xcrun stapler validate "$app"
+          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/certviewer"
+
+      - name: Check Windows installer signature
+        if: github.ref_type == 'tag' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem -Path .release/assets -Filter '*.exe' | Select-Object -First 1
+          if (-not $installer -or (Get-AuthenticodeSignature -LiteralPath $installer.FullName).Status -ne 'Valid') {
+            throw "The Windows installer does not have a valid Authenticode signature"
+          }
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: certviewer-${{ matrix.platform }}
+          path: .release/assets/*
+          if-no-files-found: error
+          compression-level: 0
+
+  draft:
+    name: Assemble draft release
+    if: github.ref_type == 'tag'
+    needs: packages
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: certviewer-*
+          path: .release/assets
+          merge-multiple: true
+      - name: Generate manifest and checksums
+        run: node scripts/release.mjs assemble .release/assets .release/notes.md
+      - name: Upload to draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq '.isDraft' 2>/dev/null); then
+            if [[ "$draft" != "true" ]]; then
+              printf 'Release %s is already published\n' "$GITHUB_REF_NAME" >&2
+              exit 1
+            fi
+            gh release edit "$GITHUB_REF_NAME" --notes-file .release/notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
+              --title "CertViewer $GITHUB_REF_NAME" --notes-file .release/notes.md
+          fi
+          gh release upload "$GITHUB_REF_NAME" .release/assets/* --clobber
