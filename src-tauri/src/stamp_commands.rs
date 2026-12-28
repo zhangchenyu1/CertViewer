@@ -2,7 +2,7 @@ use crate::online::{self, ServiceRequest, ServiceResponse};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use certviewer_core::{
     ImportResult, parse_input,
-    timestamp::{self, Original},
+    timestamp::{self, Original, Verification},
 };
 use tauri_plugin_dialog::DialogExt;
 
@@ -17,6 +17,15 @@ async fn run<T: Send + 'static>(
 #[tauri::command]
 pub async fn digest_original(algorithm: String, source: Original) -> Result<String, String> {
     run(move || timestamp::calculate(&algorithm, source)).await
+}
+
+#[tauri::command]
+pub async fn verify_stamp(
+    encoded: String,
+    extra: Vec<String>,
+    root: Option<String>,
+) -> Result<Verification, String> {
+    run(move || timestamp::verify_with(&encoded, &extra, root.as_deref())).await
 }
 
 #[tauri::command]

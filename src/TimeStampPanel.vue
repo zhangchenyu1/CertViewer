@@ -70,6 +70,21 @@ async function task(operation: () => Promise<void>) {
   finally { busy.value = false }
 }
 
+function verify() {
+  const stamp = props.stamp
+  if (!stamp) return
+  const root = roots.value.find(item => item.fingerprintSha256 === selectedRoot.value)
+  verification.value = stamp.verification
+  return task(async () => {
+    verification.value = await invoke<Verification>('verify_stamp', {
+      encoded: stamp.derBase64,
+      extra: props.certificates.filter(c => !stamp.certificateIds.includes(c.fingerprintSha256)).map(c => c.derBase64),
+      root: root?.derBase64 ?? null,
+    })
+    note.value = '已按签发时间重新验证'
+  })
+}
+
 function copy(value: string) {
   return task(async () => { await writeText(value); note.value = '已复制' })
 }
@@ -100,7 +115,7 @@ function received(result: ImportResult, original?: Evidence, request?: Stamp) {
         <span class="chip" :class="{fail: stamp.status !== null && stamp.status > 1}">
           {{ stamp.statusText || (signed ? '独立令牌' : '申请未包含签发时间') }}
         </span>
-        <span v-if="hashMismatch || failedPair" class="chip fail">存在未通过项</span>
+        <span v-if="stampFailure || hashMismatch || failedPair" class="chip fail">存在未通过项</span>
         <span class="ts-grow"></span>
         <button :disabled="busy" @click="copy(stamp.derBase64)">复制 Base64</button>
         <button :disabled="busy" @click="save()">保存 {{ formats[stamp.kind].toUpperCase() }}</button>
@@ -161,8 +176,22 @@ function received(result: ImportResult, original?: Evidence, request?: Stamp) {
         </div>
       </section>
       <section v-if="signed" class="card">
-        <h2>关联证书</h2>
-        <p v-if="!related.length">未附带证书</p>
+        <div class="section-header"><h2>令牌签名与信任</h2><small>以戳内签发时间为准</small></div>
+        <div class="ts-row">
+          <select v-model="selectedRoot" class="ts-grow" aria-label="信任根" :disabled="busy">
+            <option value="">未指定信任根 · 可从“打开文件”导入根和中间证书</option>
+            <option v-for="cert in roots" :key="cert.fingerprintSha256" :value="cert.fingerprintSha256">
+              {{ documentTitle(cert) }} · {{ cert.fingerprintSha256 }}
+            </option>
+          </select>
+          <button :disabled="busy" @click="verify">重新验证</button>
+        </div>
+        <div class="ts-results" aria-live="polite">
+          <div v-for="check in verification?.checks" :key="check.name">
+            <span class="chip" :class="check.status">{{ findingLabels[check.status] }}</span>
+            <b>{{ check.name }}</b><span>{{ check.detail }}</span>
+          </div>
+        </div>
         <button v-for="cert in related" :key="cert.fingerprintSha256" class="text-button ts-link" @click="emit('show',cert.fingerprintSha256)">
           {{ verification?.signer === cert.fingerprintSha256 ? '签名证书' : '随附证书' }} · {{ documentTitle(cert) }} →
         </button>

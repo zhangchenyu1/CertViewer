@@ -110,7 +110,7 @@ async function openRecord(text: string) {
     </fieldset>
     <p v-if="error" class="caution" role="alert">{{ error }}{{ issuing ? '。请先核对签发记录，避免重复提交。' : '' }}</p>
     <div v-if="answer && !issuing" aria-live="polite">
-      <p v-if="answer.verifiedTime">服务端复核通过，返回时间 {{ answer.verifiedTime }}。服务响应不代表完整的离线信任验证。</p>
+      <p v-if="answer.verifiedTime">服务端复核通过，返回时间 {{ answer.verifiedTime }}。令牌签名及信任结果见离线验证。</p>
       <template v-else>
         <p>查询到 {{ answer.records.length }} 条记录</p>
         <div v-for="(record,i) in answer.records" :key="i" class="ts-record">
