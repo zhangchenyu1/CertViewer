@@ -1,4 +1,5 @@
 /.toolchain/
+/.cargo/config.toml
 /node_modules/
 /dist/
 /target/

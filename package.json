@@ -7,6 +7,7 @@
     "node": ">=22.12"
   },
   "scripts": {
+    "postinstall": "node scripts/configure-openssl.mjs",
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",

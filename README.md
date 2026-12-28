@@ -66,6 +66,6 @@ cargo run --locked -p certviewer-core --bin certviewer-cli -- --json Samples/dem
 
 `--json` 每个输入文件输出一行 JSON。解析失败或部分对象无法导入时退出码为 `1`，同时输出其余对象。公开样本可用 `./Samples/generate.sh <输出目录>` 重新生成，需要 OpenSSL 3.x。 [原 macOS SwiftUI 原型说明](docs/macos-prototype.md)
 
-Rust 构建内置 OpenSSL，需 Perl、C 编译器及 make，Windows 使用 MSVC 与原生 Perl。测试样本已包含在仓库中。重新生成时间戳样本需 OpenSSL 4、Python 3、JDK 17 和 Bouncy Castle 的 bcprov、bcpkix、bcutil（jdk18on 1.76）。将三个 jar 的绝对路径写入 BC_CLASSPATH 后运行 `Samples/generate-timestamps.sh <新目录>`，临时密钥在生成后清理。开发者可参考 [RFC 3161](https://www.rfc-editor.org/rfc/rfc3161.html)、[RFC 5816](https://www.rfc-editor.org/rfc/rfc5816.html) 和 [ETSI EN 319 142-1](https://www.etsi.org/deliver/etsi_en/319100_319199/31914201/01.03.01_60/en_31914201v010301p.pdf)。
+Rust 构建内置 OpenSSL，需 Perl、C 编译器及 make，Windows 使用 MSVC 与原生 Perl。安装 npm 依赖时，如已安装默认路径的 Strawberry Perl 且没有项目级 Cargo 配置，会为当前工程生成本地 `.cargo/config.toml`。非默认安装可通过环境变量 `OPENSSL_SRC_PERL` 指定原生 perl.exe 路径。测试样本已包含在仓库中。重新生成时间戳样本需 OpenSSL 4、Python 3、JDK 17 和 Bouncy Castle 的 bcprov、bcpkix、bcutil（jdk18on 1.76）。将三个 jar 的绝对路径写入 BC_CLASSPATH 后运行 `Samples/generate-timestamps.sh <新目录>`，临时密钥在生成后清理。开发者可参考 [RFC 3161](https://www.rfc-editor.org/rfc/rfc3161.html)、[RFC 5816](https://www.rfc-editor.org/rfc/rfc5816.html) 和 [ETSI EN 319 142-1](https://www.etsi.org/deliver/etsi_en/319100_319199/31914201/01.03.01_60/en_31914201v010301p.pdf)。
 
 本项目采用 [MIT 许可证](LICENSE)。
