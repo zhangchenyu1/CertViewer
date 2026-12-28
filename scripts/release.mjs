@@ -168,7 +168,10 @@ export async function assemblePreview({ output, version, tag, repository, verifi
   await writeFile(join(output, 'SHA256SUMS.txt'), checksums.join('\n') + '\n')
 
   const download = releaseUrl(repository) + '/download/' + tag + '/'
+  const changes = await readFile(new URL('../CHANGELOG.md', import.meta.url), 'utf8')
+  const section = changes.split('## ' + version + '\n')[1]?.split('\n## ')[0].trim()
   const notes = [
+    ...(section ? ['## 本版更新', '', section, ''] : []),
     '## 下载和安装',
     '',
     ...installers.map(item => '- [' + item.label + '](' + download + encodeURIComponent(item.name) + ')'),

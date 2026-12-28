@@ -1,0 +1,166 @@
+use base64::{Engine, engine::general_purpose::STANDARD};
+use certviewer_core::{
+    parse_input, parse_text,
+    timestamp::{Original, Stamp, calculate, request, verify_with},
+};
+
+const RSA: &[u8] = include_bytes!("../../../Samples/timestamps/rsa.tsr");
+const SM2: &[u8] = include_bytes!("../../../Samples/timestamps/sm2.tsr");
+const RSA_ROOT: &[u8] = include_bytes!("../../../Samples/timestamps/rsa-root.pem");
+const SM2_ROOT: &[u8] = include_bytes!("../../../Samples/timestamps/sm2-root.pem");
+const SHA: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+fn stamp(data: &[u8]) -> Stamp {
+    let mut parsed = parse_input(data, "response");
+    assert!(
+        parsed.issues.is_empty(),
+        "{:?}",
+        serde_json::to_value(&parsed.issues).unwrap()
+    );
+    assert_eq!(parsed.timestamps.len(), 1);
+    parsed.timestamps.remove(0)
+}
+
+#[test]
+fn matches_independent_abc_tsqs_and_handles_encodings() {
+    let der = request("SHA256", SHA, "", false, true).unwrap();
+    assert_eq!(
+        STANDARD.encode(&der),
+        "MDkCAQEwMTANBglghkgBZQMEAgEFAAQgungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0BAf8="
+    );
+    assert_eq!(stamp(&der).hash, SHA);
+    assert_eq!(
+        parse_text(&STANDARD.encode(&der), "clip").timestamps[0].cert_req,
+        Some(true)
+    );
+    let hash = calculate("SHA256", Original::Text("abc".into())).unwrap();
+    assert_eq!(hash, SHA);
+    assert_ne!(
+        calculate("SHA256", Original::Text("abc\n".into())).unwrap(),
+        SHA
+    );
+    let b64 = "ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=";
+    assert_eq!(
+        calculate("SHA256", Original::Base64(b64.into())).unwrap(),
+        SHA
+    );
+    assert_ne!(
+        calculate("SHA256", Original::Base64(b64.replacen('u', "U", 1))).unwrap(),
+        SHA
+    );
+    assert!(calculate("SHA256", Original::Hex("abcd".into())).is_err());
+    for algorithm in ["SHA1", "SHA256", "SHA384", "SHA512", "SM3"] {
+        let hash = calculate(algorithm, Original::Text("abc".into())).unwrap();
+        let make = || stamp(&request(algorithm, &hash, "1.2.3.4", true, false).unwrap());
+        let first = make();
+        assert_ne!(first.nonce, make().nonce);
+        assert_eq!(first.hash, hash);
+        assert_eq!(first.policy.unwrap(), "1.2.3.4");
+        assert_eq!(first.cert_req, Some(false));
+    }
+}
+
+#[test]
+fn rsa_sm2_and_explicit_trust_at_signing_time() {
+    for (bytes, query, root, other) in [
+        (
+            RSA,
+            include_bytes!("../../../Samples/timestamps/rsa.tsq").as_slice(),
+            RSA_ROOT,
+            SM2_ROOT,
+        ),
+        (
+            SM2,
+            include_bytes!("../../../Samples/timestamps/sm2.tsq").as_slice(),
+            SM2_ROOT,
+            RSA_ROOT,
+        ),
+    ] {
+        let doc = stamp(bytes);
+        assert_eq!(doc.hash, stamp(query).hash);
+        assert_eq!(doc.nonce, stamp(query).nonce);
+        assert_eq!(
+            doc.verification.signer.as_ref(),
+            doc.certificate_ids.first()
+        );
+        let ca = parse_input(root, "root").documents.remove(0).der_base64;
+        let wrong = parse_input(other, "other").documents.remove(0).der_base64;
+        for (trust, expect) in [
+            (None, "unknown"),
+            (Some(&ca), "pass"),
+            (Some(&wrong), "fail"),
+        ] {
+            let report = verify_with(
+                &doc.der_base64,
+                std::slice::from_ref(&ca),
+                trust.map(String::as_str),
+            )
+            .unwrap();
+            assert_eq!(report.checks.len(), 6);
+            for check in report.checks {
+                let expected = match check.name {
+                    "证书链" => expect,
+                    "吊销状态" => "unknown",
+                    _ => "pass",
+                };
+                assert_eq!(
+                    check.status, expected,
+                    "{} {} {}",
+                    doc.algorithm, check.name, check.detail
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn detects_content_and_signature_changes() {
+    for (data, signature) in [(RSA, true), (SM2, true), (RSA, false)] {
+        let mut bytes = data.to_vec();
+        let index = if signature {
+            bytes.len() - 1
+        } else {
+            bytes
+                .windows(6)
+                .position(|s| s == [0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01])
+                .unwrap()
+        };
+        bytes[index] ^= 1;
+        let doc = stamp(&bytes);
+        assert!(
+            doc.verification
+                .checks
+                .iter()
+                .any(|c| c.name == "令牌签名" && c.status == "fail")
+        );
+    }
+}
+
+#[test]
+fn distinguishes_rejection_truncation_and_token() {
+    let rejection = stamp(&[0x30, 5, 0x30, 3, 2, 1, 2]);
+    assert_eq!(rejection.status, Some(2));
+    assert!(rejection.gen_time.is_none());
+    assert!(
+        parse_input(&[0x30, 5, 0x30, 3, 2, 1, 0], "bad")
+            .timestamps
+            .is_empty()
+    );
+    for end in [0, 1, 2, 16, RSA.len() - 1] {
+        let report = parse_input(&RSA[..end], "broken");
+        assert!(!report.issues.is_empty());
+        assert!(report.timestamps.is_empty());
+    }
+    let token = &SM2[9..];
+    assert_eq!(stamp(token).kind, "token");
+    let mut ber = vec![0x30, 0x80];
+    ber.extend_from_slice(&token[4..]);
+    ber.extend_from_slice(&[0, 0]);
+    assert!(
+        stamp(&ber)
+            .verification
+            .checks
+            .iter()
+            .any(|c| c.name == "令牌签名" && c.status == "pass")
+    );
+}

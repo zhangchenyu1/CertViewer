@@ -48,6 +48,19 @@ fn print_usage() {
 }
 
 fn print_report(result: ImportResult) {
+    for stamp in result.timestamps {
+        println!(
+            "=== {} · {} {} ===",
+            stamp.source, stamp.kind, stamp.status_text
+        );
+        println!("{} {}", stamp.algorithm, stamp.hash);
+        if let Some(at) = stamp.gen_time {
+            println!("签发时间 {at}  流水号 {}", stamp.serial.unwrap_or_default());
+        }
+        for item in stamp.verification.checks {
+            println!("  [{}] {} · {}", item.status, item.name, item.detail);
+        }
+    }
     for document in result.documents {
         let kind = match document.kind {
             DocumentKind::Certificate => "X.509 证书",

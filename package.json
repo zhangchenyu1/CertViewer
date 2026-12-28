@@ -1,6 +1,6 @@
 {
   "name": "certviewer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -11,7 +11,8 @@
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "test:release": "node --test scripts/*.test.mjs"
+    "test:release": "node --test scripts/*.test.mjs",
+    "test:ui": "node --experimental-strip-types --test tests/*.test.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

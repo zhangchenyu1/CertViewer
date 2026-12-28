@@ -11,6 +11,8 @@ import { check, type Update } from '@tauri-apps/plugin-updater'
 import { version as defaultVersion } from '../package.json'
 import icon from '../src-tauri/icons/32x32.png'
 import Asn1Tree from './Asn1Tree.vue'
+import TimeStampPanel from './TimeStampPanel.vue'
+import { stampId, stampNames, formats, type Evidence, type Stamp } from './stamp'
 import {
   checkStatus, distinguishedName, documentTitle, keyUsages, roles, sameName,
   type Asn1Node, type CertDocument, type ImportIssue, type ImportResult,
@@ -29,6 +31,11 @@ type Tab = typeof tabs[number]['id']
 const desktop = isTauri()
 const version = ref(defaultVersion)
 const documents = shallowRef<CertDocument[]>([])
+const stamps = shallowRef<Stamp[]>([])
+const mode = ref<'' | 'create' | 'records'>('')
+const pending = ref(false)
+const evidence = new Map<string, Evidence>()
+const requested = new Map<string, string>()
 const issues = shallowRef<ImportIssue[]>([])
 const selected = ref('')
 const tab = ref<Tab>('overview')
@@ -38,6 +45,14 @@ const dropping = ref(false)
 const notice = ref('')
 const importError = ref('')
 const active = computed(() => documents.value.find(item => item.fingerprintSha256 === selected.value))
+const activeStamp = computed(() => stamps.value.find(item => stampId(item) === selected.value))
+const file = computed(() => active.value ?? activeStamp.value)
+const visibleStamps = computed(() => stamps.value.filter(item =>
+  [item.source, item.serial, item.algorithm, item.hash, stampNames[item.kind]].some(value =>
+    value?.toLowerCase().includes(filter.value.trim().toLowerCase()))))
+const total = computed(() => documents.value.length + stamps.value.length)
+const visibleTabs = computed(() => activeStamp.value
+  ? tabs.filter(entry => ['overview','asn1','hex'].includes(entry.id)) : tabs)
 const visibleDocuments = computed(() => {
   const search = filter.value.trim().toLowerCase()
   return documents.value.filter(item =>
@@ -57,7 +72,7 @@ const treeLoading = ref(false)
 const treeFor = ref('')
 const hexOffset = ref(0)
 const pageSize = 512
-const rawBytes = computed(() => tab.value === 'hex' && active.value ? atob(active.value.derBase64) : '')
+const rawBytes = computed(() => tab.value === 'hex' && file.value ? atob(file.value.derBase64) : '')
 const hexPage = computed(() => {
   const lines: string[] = []
   const end = Math.min(hexOffset.value + pageSize, rawBytes.value.length)
@@ -106,11 +121,11 @@ onUnmounted(() => {
 })
 
 watch([selected, tab], () => {
-  if (tab.value === 'asn1' && active.value) void loadTree(active.value)
+  if (tab.value === 'asn1' && file.value) void loadTree(file.value)
 })
 
 function handleShortcut(event: KeyboardEvent) {
-  if (!desktop || !(event.metaKey || event.ctrlKey)) return
+  if (pending.value || !desktop || !(event.metaKey || event.ctrlKey)) return
   const key = event.key.toLowerCase()
   if (key === 'o' && !event.shiftKey) {
     event.preventDefault()
@@ -131,7 +146,7 @@ async function chooseFiles() {
     const files = await open({
       multiple: true,
       filters: [
-        { name: '证书与 CRL', extensions: ['cer', 'crt', 'der', 'pem', 'p7b', 'p7c', 'crl'] },
+        { name: '证书、时间戳', extensions: ['tsq', 'tsr', 'tst', 'cer', 'crt', 'der', 'pem', 'p7b', 'p7c', 'crl'] },
         { name: '所有文件', extensions: ['*'] },
       ],
     })
@@ -154,32 +169,14 @@ function openExamples() {
 }
 
 async function importDocuments(loader: () => Promise<ImportResult>) {
-  if (importing.value) return
+  if (importing.value || pending.value) return
   importing.value = true
   notice.value = ''
   importError.value = ''
   issues.value = []
   try {
     const result = await loader()
-    issues.value = result.issues
-    const seen = new Set(documents.value.map(item => item.fingerprintSha256))
-    const added: CertDocument[] = []
-    for (const item of result.documents) {
-      if (!seen.has(item.fingerprintSha256)) {
-        seen.add(item.fingerprintSha256)
-        added.push(item)
-      }
-    }
-    documents.value = [...documents.value, ...added]
-    if (result.documents[0]) {
-      filter.value = ''
-      selectDocument(added[0] ?? result.documents[0])
-    }
-    selectPair()
-    if (result.documents.length > 0) {
-      notice.value = '已导入 ' + added.length + ' 项' +
-        (result.documents.length > added.length ? '，已跳过重复对象' : '')
-    }
+    receive(result)
   } catch (error) {
     importError.value = errorText(error)
   } finally {
@@ -187,16 +184,53 @@ async function importDocuments(loader: () => Promise<ImportResult>) {
   }
 }
 
-function selectDocument(document: CertDocument) {
-  if (selected.value !== document.fingerprintSha256) hexOffset.value = 0
-  selected.value = document.fingerprintSha256
-  if (tab.value === 'compare') tab.value = 'overview'
+function recordOriginal(id: string, original?: Evidence) {
+  if (original) evidence.set(id, original)
+  else evidence.delete(id)
+}
+
+function receive(result: ImportResult, original?: Evidence, request?: Stamp) {
+  issues.value = result.issues
+  importError.value = ''
+  const all = new Map(documents.value.map(item => [item.fingerprintSha256, item]))
+  const times = new Map(stamps.value.map(item => [stampId(item), item]))
+  const previous = total.value
+  for (const item of result.documents) all.set(item.fingerprintSha256, item)
+  for (const item of result.timestamps) {
+    const id = stampId(item)
+    times.set(id, item)
+    if (original && original.algorithm === item.algorithm) recordOriginal(id, original)
+    // 在线签发始终和本次请求绑定，即使服务返回错误的摘要或随机数，也不能自动换一份申请。
+    if (request) requested.set(id, stampId(request))
+  }
+  documents.value = [...all.values()]
+  stamps.value = [...times.values()]
+  selectPair()
+  const first = result.timestamps.find(item => item.kind === 'response') ?? result.timestamps[0]
+  const id = first ? stampId(first) : result.documents[0]?.fingerprintSha256
+  if (id) {
+    filter.value = ''
+    show(id)
+    notice.value = '新增 ' + (total.value - previous) + ' 项，已合并重复对象'
+  }
+}
+
+function show(id: string, tool: '' | 'create' | 'records' = '') {
+  if (id !== selected.value || tool !== mode.value) {
+    hexOffset.value = 0
+    tab.value = 'overview'
+  }
+  selected.value = id
+  mode.value = tool
 }
 
 function removeDocument() {
-  documents.value = documents.value.filter(item => item.fingerprintSha256 !== selected.value)
-  selected.value = documents.value[0]?.fingerprintSha256 ?? ''
-  hexOffset.value = 0
+  const id = selected.value
+  evidence.delete(id)
+  requested.delete(id)
+  documents.value = documents.value.filter(item => item.fingerprintSha256 !== id)
+  stamps.value = stamps.value.filter(item => stampId(item) !== id)
+  show(stamps.value.length ? stampId(stamps.value[0]) : documents.value[0]?.fingerprintSha256 ?? '')
   selectPair()
 }
 
@@ -212,7 +246,7 @@ function selectPair() {
   }
 }
 
-async function loadTree(document: CertDocument) {
+async function loadTree(document: CertDocument | Stamp) {
   if (treeFor.value === document.fingerprintSha256) return
   treeFor.value = document.fingerprintSha256
   tree.value = undefined
@@ -299,24 +333,31 @@ async function restartApp() {
       <img :src="icon" width="30" height="30" alt="">
       <span>CertViewer</span>
     </div>
-    <div class="tools">
+    <div class="tools" :inert="pending">
       <button class="primary" type="button" @click="chooseFiles" :disabled="!desktop || importing">打开文件</button>
-      <button type="button" @click="pasteCertificate" :disabled="!desktop || importing">从剪贴板导入</button>
+      <button type="button" @click="pasteCertificate" :disabled="!desktop || importing">粘贴导入</button>
       <button class="quiet" type="button" @click="help?.showModal()">帮助</button>
     </div>
   </header>
 
   <main class="workspace">
-    <aside class="library" aria-label="已导入对象">
-      <div class="library-heading"><h2>已导入</h2><span class="count">{{ documents.length }}</span></div>
-      <label v-if="documents.length" class="filter">
+    <aside :inert="pending" class="library" aria-label="已导入对象">
+      <div class="library-heading"><h2>已导入</h2><span class="count">{{ total }}</span></div>
+      <label v-if="total" class="filter">
         <span class="visually-hidden">筛选文件、主体或序列号</span>
         <input v-model="filter" type="search" placeholder="筛选文件、主体或序列号">
       </label>
-      <div v-if="visibleDocuments.length" class="items">
+      <div v-if="visibleStamps.length || visibleDocuments.length" class="items">
+        <button v-for="item in visibleStamps" :key="stampId(item)" type="button"
+          class="item" :class="{ selected: selected === stampId(item) }" :aria-pressed="selected === stampId(item)"
+          @click="show(stampId(item))">
+          <strong>{{ stampNames[item.kind] }}</strong>
+          <span :title="item.source">{{ item.source }}</span>
+          <small>{{ formats[item.kind].toUpperCase() }} · {{ item.algorithm || item.statusText }} · {{ item.serial || item.nonce || item.hash.slice(0,12) }}</small>
+        </button>
         <button v-for="item in visibleDocuments" :key="item.fingerprintSha256"
           type="button" class="item" :class="{ selected: selected === item.fingerprintSha256 }"
-          :aria-pressed="selected === item.fingerprintSha256" @click="selectDocument(item)">
+          :aria-pressed="selected === item.fingerprintSha256" @click="show(item.fingerprintSha256)">
           <strong>{{ documentTitle(item) }}</strong>
           <span>{{ item.source }}<template v-if="item.index > 1"> · #{{ item.index }}</template></span>
           <small>{{ item.publicKey?.algorithm.name ?? 'CRL' }}<template v-if="item.role"> · {{ roles[item.role] }}</template></small>
@@ -326,7 +367,7 @@ async function restartApp() {
     </aside>
 
     <section class="detail" :class="{ dropping }" aria-label="对象详情">
-      <div v-if="dropping" class="drop-feedback">松开以打开证书文件</div>
+      <div v-if="dropping" class="drop-feedback">松开以导入文件</div>
       <div v-if="importError || issues.length" class="errors" role="alert">
         <strong v-if="importError">{{ importError }}</strong>
         <div v-if="issues.length">
@@ -339,7 +380,14 @@ async function restartApp() {
         </div>
       </div>
 
-      <div v-if="active" class="detail-header">
+      <div v-if="activeStamp" class="detail-header" :inert="pending">
+        <div>
+          <h1>{{ stampNames[activeStamp.kind] }}</h1>
+          <p class="muted">{{ activeStamp.source }} · {{ formats[activeStamp.kind].toUpperCase() }} · RFC 3161</p>
+        </div>
+        <button class="quiet" @click="removeDocument">移除</button>
+      </div>
+      <div v-else-if="active" class="detail-header">
         <div>
           <div class="heading-row">
             <h1>{{ documentTitle(active) }}</h1>
@@ -353,23 +401,28 @@ async function restartApp() {
         <button type="button" class="quiet" @click="removeDocument">移除</button>
       </div>
 
-      <nav v-if="active" class="tabs" aria-label="证书视图">
-        <button v-for="entry in tabs" :key="entry.id" type="button" :class="{ current: tab === entry.id }"
+      <nav v-if="file" class="tabs" :inert="pending" aria-label="对象视图">
+        <button v-for="entry in visibleTabs" :key="entry.id" type="button" :class="{ current: tab === entry.id }"
           :aria-pressed="tab === entry.id" @click="tab = entry.id">{{ entry.label }}</button>
       </nav>
 
-      <div v-if="!active" class="empty">
+      <div v-if="!file && !mode" class="empty">
         <div class="empty-mark" aria-hidden="true"><img :src="icon" width="40" height="40" alt=""></div>
-        <h1>打开证书或 CRL</h1>
-        <p>把 PEM、DER 或 P7B 文件拖到这里，或直接打开文件。</p>
+        <h1>打开证书和时间戳</h1>
+        <p>拖入文件或粘贴 Base64，自动识别 TSQ、TSR、TST 和证书。</p>
         <div class="empty-actions">
           <button class="primary" type="button" @click="chooseFiles" :disabled="!desktop || importing">打开文件</button>
-          <button type="button" @click="openExamples" :disabled="!desktop || importing">打开 SM2 示例</button>
+          <button type="button" @click="openExamples" :disabled="!desktop || importing">证书示例</button>
+          <button type="button" :disabled="!desktop || importing" @click="importDocuments(() => invoke('stamp_examples'))">时间戳示例</button>
         </div>
       </div>
 
       <div v-else class="detail-body">
-        <template v-if="tab === 'overview'">
+        <TimeStampPanel v-if="activeStamp || mode" v-show="tab === 'overview'" :key="selected || mode"
+          :stamp="activeStamp" :mode="mode" :stamps="stamps" :certificates="certificates"
+          :initial-evidence="evidence.get(selected)" :requested="requested.get(selected)"
+          @receive="receive" @show="show" @original="recordOriginal" @pending="pending = $event" />
+        <template v-if="active && tab === 'overview'">
           <section class="card">
             <h2>基本信息</h2>
             <dl class="fields">
@@ -415,7 +468,7 @@ async function restartApp() {
           </section>
         </template>
 
-        <template v-if="tab === 'extensions'">
+        <template v-if="active && tab === 'extensions'">
           <p v-if="!active.extensions.length" class="muted">未提供扩展。</p>
           <details v-for="(field, index) in active.extensions" :key="index" class="card extension">
             <summary><strong>{{ field.name }}</strong> <code>{{ field.oid }}</code>
@@ -427,7 +480,7 @@ async function restartApp() {
           </details>
         </template>
 
-        <template v-if="tab === 'checks'">
+        <template v-if="active && tab === 'checks'">
           <section class="card">
             <h2>RFC 5280 · 结构检查</h2>
             <p class="muted">结果仅涵盖下列字段规则。签名、证书链和吊销状态有待独立验证。</p>
@@ -499,11 +552,11 @@ async function restartApp() {
     </section>
   </main>
 
-  <footer class="status"><span role="status">{{ importing ? '正在导入…' : notice || '本地解析' }}</span><span>v{{ version }}</span></footer>
+  <footer class="status"><span role="status">{{ pending ? '等待时间戳服务…' : importing ? '正在导入…' : notice || '本地解析' }}</span><span>v{{ version }}</span></footer>
 
   <dialog ref="help" class="help-dialog" @cancel="updateState === 'installing' && $event.preventDefault()">
     <h2>CertViewer <span class="muted">v{{ version }}</span></h2>
-    <p>支持 PEM、DER、PKCS#7 证书包与 CRL。证书在本机解析。</p>
+    <p>支持证书、CRL、TSQ / TSR / TST 时间戳。原文在本地计算摘要，在线操作需单独确认。</p>
     <p v-if="!updaterEnabled" class="muted">此构建未配置更新地址。</p>
     <p v-if="updateState === 'checking'" role="status">正在检查更新…</p>
     <p v-if="updateState === 'current'" role="status">当前版本已是最新版。</p>

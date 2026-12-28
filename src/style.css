@@ -143,3 +143,59 @@ th { color: var(--muted); font-weight: 650; }
   .tabs { padding: 0 13px; gap: 9px; }
   .fields { grid-template-columns: minmax(80px, 120px) minmax(0, 1fr); }
 }
+
+/* 时间戳沿用对象库和详情区，按分项结果显示校验状态。 */
+.tools [aria-pressed="true"], .ts-options [aria-pressed="true"] {
+  background: #e3f1ec; color: var(--accent); border-color: #9bc5b9; font-weight: 600;
+}
+.stamp-panel { display: grid; min-width: 0; gap: 12px; overflow-wrap: anywhere; }
+.ts-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.ts-grow { flex: 1 1 190px; min-width: 0; }
+.ts-input { display: grid; gap: 9px; margin-top: 12px; }
+.ts-options { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.ts-options button { font-size: .92rem; padding: 4px 10px; }
+.ts-row small, .ts-record span { color: var(--muted); }
+.stamp-panel label:not(.ts-checkbox) { display: grid; gap: 4px; font-size: .95rem; color: var(--muted); }
+.stamp-panel input:not([type="checkbox"]), .stamp-panel textarea {
+  width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
+  color: var(--text); font: inherit; background: var(--surface);
+}
+.stamp-panel textarea { resize: vertical; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
+.stamp-panel textarea:focus-visible { outline: 2px solid #087265; outline-offset: 2px; }
+.ts-note { display: block; padding: 9px 12px; margin-top: 9px; border-radius: 7px; background: #e8f5f0; color: var(--accent); }
+.ts-alert { background: #fff1ec; color: #973126; }
+.ts-data .fields { margin: 0; grid-template-columns: 112px minmax(0, 1fr); align-items: baseline; }
+.ts-data .fields dt, .ts-data .fields dd { border: 0; }
+.ts-data .fields strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.ts-data .fields dd code { font-size: .95rem; }
+.ts-data .ts-row { gap: 6px; }
+.stamp-panel h2 + select, .stamp-panel .section-header + .ts-row { margin-top: 10px; }
+.ts-results { margin-top: 12px; }
+.ts-results > div {
+  display: grid; grid-template-columns: 66px 115px minmax(0,1fr); gap: 6px; align-items: baseline;
+  justify-items: start; padding: 8px 0; border-top: 1px solid #edf1ef;
+}
+.ts-results b { font-weight: 580; }
+.ts-results span:last-child { color: var(--muted); font-size: .95rem; }
+.chip.unknown { background: #eef1ef; color: var(--muted); }
+.ts-checkbox { display: flex; align-items: center; gap: 5px; }
+.ts-checkbox input { margin: 0; accent-color: var(--accent); width: 16px; height: 16px; }
+.ts-service summary { font-weight: 640; color: var(--accent); cursor: pointer; }
+.ts-service fieldset, .ts-create { display: grid; gap: 12px; }
+.ts-service fieldset { min-width: 0; padding: 14px 0 5px; margin: 0; border: none; }
+.ts-service .ts-row button, .ts-create .ts-row button.primary { margin-left: auto; }
+.ts-service .ts-row label { flex: 1 1 230px; }
+.ts-service .caution { margin-top: 6px; }
+.ts-record { display: grid; gap: 6px; border-top: 1px solid var(--border); padding: 10px 0; justify-items: start; }
+.ts-link { margin-top: 9px; white-space: normal; text-align: start; overflow-wrap: anywhere; }
+.ts-create .ts-input, .ts-create .ts-note { margin: 0; }
+.stamp-panel .errors { margin: 0; }
+.item { min-width: 0; }
+.items { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 880px) {
+  .tools { gap: 5px; }
+  .tools button { padding-inline: 9px; }
+  .ts-data .fields { grid-template-columns: 88px minmax(0, 1fr); }
+  .ts-results > div { grid-template-columns: 65px 94px minmax(0,1fr); }
+  .empty-actions { flex-wrap: wrap; justify-content: center; }
+}

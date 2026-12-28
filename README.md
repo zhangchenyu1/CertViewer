@@ -1,8 +1,8 @@
 # CertViewer · 证书查看器
 
-跨平台离线 X.509 证书查看器。支持 SM2、RSA 和 ECDSA，用于查看证书字段、比对签名与加密双证书、排查 ASN.1 编码。
+跨平台 X.509 证书与 RFC 3161 时间戳工具。支持 SM2、RSA 和 ECDSA，用于查看证书字段、比对签名与加密双证书、排查 ASN.1 编码。
 
-[下载预览包](https://github.com/zhangchenyu1/CertViewer/releases/tag/0.1.0-preview.1) · [所有版本](https://github.com/zhangchenyu1/CertViewer/releases) · [发布流程](docs/release.md) · [更新记录](CHANGELOG.md)
+[下载预览包](https://github.com/zhangchenyu1/CertViewer/releases) · [所有版本](https://github.com/zhangchenyu1/CertViewer/releases) · [发布流程](docs/release.md) · [更新记录](CHANGELOG.md)
 
 ## 安装
 
@@ -23,6 +23,13 @@ Ubuntu 的 AppImage 需要 FUSE 2 兼容库。Ubuntu 22.04 和 24.04 分别使�
 - 结构检查当前覆盖 RFC 5280 中可从单份证书或 CRL 核对的选定规则。签名、信任链和在线吊销验证需使用相应验证工具。GM/T 0015-2023 条目会在完成标准核对后加入。
 - 单文件上限 16 MiB，每次选择最多 12 个文件。CRL 列表显示前 1,000 条，原始 DER 仍可翻页查看。CMS 证书包支持 DER 编码。
 
+## 时间戳
+
+1. 点击「时间戳示例」，选中 `rsa.tsr` 或 `sm2.tsr`。在「核对原文」输入 `abc`，不加换行，点击「核对原文」。增加换行后重新核对应提示不一致。
+2. 可以拖入 TSQ 申请、完整 TSR 响应、独立 TST 令牌或无扩展名文件，也可以粘贴标准 Base64。只有摘要，无法还原原文。原文文件从本机流式读取，按字节计算。文本使用 UTF-8，换行使用 LF。
+3. 同时打开申请和响应可比对算法、摘要、随机数及请求中指定的策略。缺少随机数时，仅凭摘要无法证明唯一对应。保存按钮保留原始报文字节，十六进制和 Base64 切换只影响显示。
+4. 「在线复核」输入服务前缀，例如 `https://example.org/timestamp/ts/timestamp`，再填完整 Authorization 请求头值。客户端追加 `/verifTSP`。摘要一致且主动确认后才会发送完整 TSR、独立计算的摘要与算法，不发送原文。服务端结果不代替本地签名与链验证。
+
 ## 升级
 
 正式包在「帮助 → 检查更新」检查当前稳定版本。确认后下载签名更新包，校验通过后安装。离线环境下载相同平台的新版安装包后覆盖安装。Linux AppImage 保存在用户可写目录便于原地更新。
@@ -34,7 +41,8 @@ Ubuntu 的 AppImage 需要 FUSE 2 兼容库。Ubuntu 22.04 和 24.04 分别使�
 ```bash
 npm ci
 npm run tauri -- dev
-cargo test --locked -p certviewer-core
+cargo test --locked --workspace
+npm run test:ui
 npm run test:release
 ```
 
@@ -57,5 +65,7 @@ cargo run --locked -p certviewer-core --bin certviewer-cli -- --json Samples/dem
 ```
 
 `--json` 每个输入文件输出一行 JSON。解析失败或部分对象无法导入时退出码为 `1`，同时输出其余对象。公开样本可用 `./Samples/generate.sh <输出目录>` 重新生成，需要 OpenSSL 3.x。 [原 macOS SwiftUI 原型说明](docs/macos-prototype.md)
+
+Rust 构建内置 OpenSSL，需 Perl、C 编译器及 make，Windows 使用 MSVC 与原生 Perl。测试样本已包含在仓库中。重新生成时间戳样本需 OpenSSL 4、Python 3、JDK 17 和 Bouncy Castle 的 bcprov、bcpkix、bcutil（jdk18on 1.76）。将三个 jar 的绝对路径写入 BC_CLASSPATH 后运行 `Samples/generate-timestamps.sh <新目录>`，临时密钥在生成后清理。开发者可参考 [RFC 3161](https://www.rfc-editor.org/rfc/rfc3161.html)、[RFC 5816](https://www.rfc-editor.org/rfc/rfc5816.html) 和 [ETSI EN 319 142-1](https://www.etsi.org/deliver/etsi_en/319100_319199/31914201/01.03.01_60/en_31914201v010301p.pdf)。
 
 本项目采用 [MIT 许可证](LICENSE)。

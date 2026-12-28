@@ -66,6 +66,7 @@ export interface ImportIssue {
 }
 
 export interface ImportResult {
+  timestamps: import('./stamp').Stamp[]
   documents: CertDocument[]
   issues: ImportIssue[]
 }

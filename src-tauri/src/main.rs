@@ -1,5 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod online;
+mod stamp_commands;
+
 use certviewer_core::{ImportResult, Node};
 use std::path::Path;
 
@@ -67,6 +70,10 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            stamp_commands::digest_original,
+            stamp_commands::tsa_request,
+            stamp_commands::stamp_examples,
+            stamp_commands::save_artifact,
             import_files,
             import_clipboard,
             import_examples,

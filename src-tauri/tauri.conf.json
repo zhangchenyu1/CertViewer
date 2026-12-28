@@ -33,7 +33,7 @@
       "appimage"
     ],
     "category": "DeveloperTool",
-    "shortDescription": "离线 X.509 与 SM2 证书查看器",
+    "shortDescription": "证书查看与 RFC 3161 时间戳验证工具",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

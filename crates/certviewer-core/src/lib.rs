@@ -1,5 +1,6 @@
 mod der;
 mod oid;
+pub mod timestamp;
 mod x509;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -65,6 +66,7 @@ pub struct ImportIssue {
 #[serde(rename_all = "camelCase")]
 pub struct ImportResult {
     pub documents: Vec<Document>,
+    pub timestamps: Vec<timestamp::Stamp>,
     pub issues: Vec<ImportIssue>,
 }
 
@@ -79,6 +81,7 @@ impl ImportResult {
 
     pub fn append(&mut self, mut other: Self) {
         self.documents.append(&mut other.documents);
+        self.timestamps.append(&mut other.timestamps);
         self.issues.append(&mut other.issues);
     }
 }
@@ -145,6 +148,12 @@ pub fn parse_input(bytes: &[u8], source: &str) -> ImportResult {
         result.issue(source, None, "输入超过 16 MiB");
     } else if bytes.is_empty() {
         result.issue(source, None, "输入为空");
+    } else if bytes[0] != 0x30
+        && bytes.is_ascii()
+        && let Ok(decoded) = decode_base64(std::str::from_utf8(bytes).unwrap_or_default())
+        && decoded.first() == Some(&0x30)
+    {
+        return parse_input(&decoded, source);
     } else {
         let text = String::from_utf8_lossy(bytes);
         if text
@@ -177,6 +186,7 @@ fn pem_type(label: &str) -> Option<InputType> {
         "TRUSTED CERTIFICATE" => Some(InputType::TrustedCertificate),
         "X509 CRL" | "CRL" => Some(InputType::Crl),
         "PKCS7" | "CMS" => Some(InputType::Cms),
+        "TIMESTAMP REQUEST" | "TIMESTAMP RESPONSE" | "TIMESTAMP TOKEN" => Some(InputType::Auto),
         _ => None,
     }
 }
@@ -248,6 +258,12 @@ fn try_parse_object(
     kind: InputType,
     result: &mut ImportResult,
 ) -> Result<(), String> {
+    if matches!(kind, InputType::Auto | InputType::Cms)
+        && let Some(parsed) = timestamp::recognize(data, source)
+    {
+        result.append(parsed?);
+        return Ok(());
+    }
     let root = der::element(data, 0)?;
     if !root.is(0, 16) || !root.constructed {
         return Err("输入的 ASN.1 根节点不是 SEQUENCE".into());
