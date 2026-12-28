@@ -2,9 +2,18 @@
 
 跨平台 X.509 证书与 RFC 3161 时间戳工具。支持 SM2、RSA 和 ECDSA，用于查看证书字段、比对签名与加密双证书、排查 ASN.1 编码。
 
-[下载预览包](https://github.com/zhangchenyu1/CertViewer/releases) · [所有版本](https://github.com/zhangchenyu1/CertViewer/releases) · [发布流程](docs/release.md) · [更新记录](CHANGELOG.md)
+[下载 0.5.0 预览版](https://github.com/zhangchenyu1/CertViewer/releases/tag/0.5.0-preview.1) · [所有版本](https://github.com/zhangchenyu1/CertViewer/releases) · [发布流程](docs/release.md) · [更新记录](CHANGELOG.md)
 
 ## 安装
+
+首次使用请下载 0.5.0 预览版，已包含前面各版的功能。预览版需要手动升级。Windows 安装包尚未签名，macOS 应用没有 Developer ID 签名或公证，系统可能阻止打开。
+
+| 预览版 | 新增功能 | 安装与启动验收 |
+| --- | --- | --- |
+| [0.5.0](https://github.com/zhangchenyu1/CertViewer/releases/tag/0.5.0-preview.1) | PDF 文档时间戳、签名值时间戳和 JSON 报告 | [六个环境](https://github.com/zhangchenyu1/CertViewer/actions/runs/52243815458) |
+| [0.4.0](https://github.com/zhangchenyu1/CertViewer/releases/tag/0.4.0-preview.1) | 生成申请、在线签发、记录查询和保存回包 | [六个环境](https://github.com/zhangchenyu1/CertViewer/actions/runs/52242066790) |
+| [0.3.0](https://github.com/zhangchenyu1/CertViewer/releases/tag/0.3.0-preview.1) | RSA 与 SM2 离线验签、选择信任根并验证证书链 | [六个环境](https://github.com/zhangchenyu1/CertViewer/actions/runs/52242148141) |
+| [0.2.0](https://github.com/zhangchenyu1/CertViewer/releases/tag/0.2.0-preview.1) | 时间戳解析、原文核对、申请与响应比对、在线复核 | [六个环境](https://github.com/zhangchenyu1/CertViewer/actions/runs/52246385776) |
 
 在 GitHub Releases 的 Assets 区下载各平台安装包。预览版的签名状态和验收范围见发布说明。
 
@@ -43,6 +52,22 @@ Ubuntu 的 AppImage 需要 FUSE 2 兼容库。Ubuntu 22.04 和 24.04 分别使�
 ### PDF 与报告
 
 拖入 PDF 后，文档时间戳按 ByteRange 覆盖的修订字节计算摘要，签名值时间戳按 CMS 签名值计算。每个时间戳单独列出，有后续修订时显示范围提示。支持十六进制 Contents、两段 ByteRange 的未加密 PDF。未验证 PDF 签署人身份与文档签名。选中时间戳后可导出 JSON 分项报告，包含文件名和证据指纹，不含原文、认证信息或服务地址。
+
+### 复核演示样本
+
+点「时间戳示例」加载 [RSA 与 SM2 样本](Samples/timestamps)。原文的十六进制表示为 `61 62 63`。选 `sm2.tsr`，输入 `abc`，点击「核对原文」。SM3 摘要应为 `66c7f0f462eeedd9d1f2d46bdc10e4e24167c4875cf2f7a2297da02b8f4ba8e0`。把原文改成 `abcd` 再核对，客户端会提示摘要不一致并禁用在线复核。
+
+要检查示例信任链，在「令牌签名与信任」中选择同一算法的演示根，点击「重新验证」。选择另一组根时证书链应失败，令牌签名仍可单独通过。历史吊销状态保持「未确认」。
+
+在仓库根目录可以用 OpenSSL 单独复核 SM2 令牌的 CMS 签名和演示根。
+
+```bash
+openssl ts -reply -in Samples/timestamps/sm2.tsr -token_out |
+  openssl cms -verify -binary -inform DER -purpose timestampsign \
+    -CAfile Samples/timestamps/sm2-root.pem -out /dev/null
+```
+
+实测 OpenSSL 4.1.1 的上述命令与 Bouncy Castle 1.76 的 `TimeStampToken.validate` 都通过。对同一组文件执行 `openssl ts -verify -in Samples/timestamps/sm2.tsr -queryfile Samples/timestamps/sm2.tsq -CAfile Samples/timestamps/sm2-root.pem`，该版本的 PKCS#7 路径报告签名失败。两种命令的检查范围不同，CMS 验签不包含申请与响应的关联检查。请同时核对原文摘要、随机数、签名证书和信任链。
 
 ## 升级
 
