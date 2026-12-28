@@ -148,6 +148,8 @@ pub fn parse_input(bytes: &[u8], source: &str) -> ImportResult {
         result.issue(source, None, "输入超过 16 MiB");
     } else if bytes.is_empty() {
         result.issue(source, None, "输入为空");
+    } else if bytes.starts_with(b"%PDF-") {
+        return timestamp::parse_pdf(bytes, source);
     } else if bytes[0] != 0x30
         && bytes.is_ascii()
         && let Ok(decoded) = decode_base64(std::str::from_utf8(bytes).unwrap_or_default())

@@ -57,6 +57,9 @@ fn print_report(result: ImportResult) {
         if let Some(at) = stamp.gen_time {
             println!("签发时间 {at}  流水号 {}", stamp.serial.unwrap_or_default());
         }
+        if let Some(binding) = stamp.pdf {
+            println!("{} 摘要匹配 {}", binding.kind, binding.matches);
+        }
         for item in stamp.verification.checks {
             println!("  [{}] {} · {}", item.status, item.name, item.detail);
         }

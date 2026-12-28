@@ -1,6 +1,7 @@
 //! RFC 3161 请求、响应和 CMS 令牌。解析结果、签名有效性和信任判定分别返回。
 mod codec;
 mod input;
+mod pdf;
 mod verify;
 
 use crate::{ImportResult, MAX_INPUT_BYTES, digest_hex, hex, oid, x509};
@@ -10,6 +11,7 @@ use serde::Serialize;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 pub use input::{Original, calculate, request};
+pub(crate) use pdf::parse_pdf;
 pub use verify::{Verification, verify_with};
 
 const TST_INFO: &str = "1.2.840.113549.1.9.16.1.4";
@@ -35,6 +37,7 @@ pub struct Stamp {
     pub signer_digest: Option<String>,
     pub certificate_ids: Vec<String>,
     pub verification: Verification,
+    pub pdf: Option<pdf::Binding>,
 }
 
 fn signed_data(token: Part<'_>) -> Result<Vec<Part<'_>>> {

@@ -91,6 +91,14 @@ pub async fn save_artifact(
 ) -> Result<bool, String> {
     run(move || {
         let (name, bytes) = match format.as_str() {
+            "json" => (
+                "timestamp-report",
+                serde_json::to_vec_pretty(
+                    &serde_json::from_str::<serde_json::Value>(&content)
+                        .map_err(|_| "报告格式异常")?,
+                )
+                .map_err(|_| "无法生成报告")?,
+            ),
             "tsq" | "tsr" | "tst" => (
                 "timestamp",
                 STANDARD.decode(content).map_err(|_| "时间戳编码无效")?,

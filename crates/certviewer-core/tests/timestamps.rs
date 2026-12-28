@@ -164,3 +164,37 @@ fn distinguishes_rejection_truncation_and_token() {
             .any(|c| c.name == "令牌签名" && c.status == "pass")
     );
 }
+
+#[test]
+fn distinguishes_document_and_signature_value_imprints() {
+    let document = include_bytes!("../../../Samples/timestamps/document.pdf");
+    let signature = include_bytes!("../../../Samples/timestamps/signature.pdf");
+    for (data, kind) in [
+        (document.as_slice(), "文档时间戳"),
+        (signature.as_slice(), "签名值时间戳"),
+    ] {
+        let doc = stamp(data);
+        assert_eq!(doc.kind, "token");
+        let pdf = doc.pdf.unwrap();
+        assert_eq!(pdf.kind, kind);
+        assert!(pdf.matches);
+        assert_eq!(pdf.revision_bytes, data.len());
+        assert_eq!(
+            stamp(&STANDARD.decode(doc.der_base64).unwrap()).serial,
+            doc.serial
+        );
+        let index = data.windows(6).position(|s| s == b"(Demo)").unwrap() + 1;
+        let mut changed = data.to_vec();
+        changed[index] = b'X';
+        // 文本变动影响文档戳。签名值戳仅覆盖 CMS 签名值，不能声称 PDF 内容通过验证。
+        assert_eq!(stamp(&changed).pdf.unwrap().matches, kind == "签名值时间戳");
+        let offset = data
+            .windows(14)
+            .position(|s| s == b"/ByteRange [0 ")
+            .unwrap();
+        changed[offset + 14] = b'9';
+        let result = parse_input(&changed, "broken.pdf");
+        assert!(result.timestamps.is_empty());
+        assert!(!result.issues.is_empty());
+    }
+}

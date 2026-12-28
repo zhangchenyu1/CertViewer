@@ -1,0 +1,4 @@
+# Keep timestamp examples byte-for-byte intact on every platform.
+Samples/timestamps/*.pdf binary
+Samples/timestamps/*.tsq binary
+Samples/timestamps/*.tsr binary

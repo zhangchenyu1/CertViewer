@@ -60,4 +60,5 @@ EOF
   fi
   openssl ts -reply -config tsa.cnf -queryfile "$out/$kind.tsq" -out "$out/$kind.tsr"
   openssl ts -verify -in "$out/$kind.tsr" -queryfile "$out/$kind.tsq" -CAfile ca.pem
+  python3 "$base/timestamp-pdf.py" "$out"
 done

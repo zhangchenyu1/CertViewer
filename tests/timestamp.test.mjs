@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { comparePair, preferredPair, digestText, displayTime } from '../src/stamp.ts'
+import { buildReport, stampId, comparePair, preferredPair, digestText, displayTime } from '../src/stamp.ts'
 
 const base = {
   hash: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
@@ -22,4 +22,24 @@ test('相同摘要按高精度随机数区分，不自动认定多份无随机�
   assert.deepEqual(comparePair(other, issued).filter(c => c.status === 'fail').map(c => c.name), ['随机数'])
   const changed = { ...issued, hash: '00', algorithm: 'SM3', nonce: null, policy: null, certificateIds: [] }
   assert.equal(comparePair(query, changed).filter(c => c.status === 'fail').length, 5)
+})
+
+test('报告仅包含核验元数据，保留精确流水号和未确认项', () => {
+  const stamp = { ...issued, serial: '20123456001234567890123456789101', derBase64: 'raw-data' }
+  const state = {
+    version: '0.5.0', pair: query, comparison: comparePair(query, issued),
+    evidence: { kind: '选择文件', algorithm: 'SHA256', hash: query.hash, path: 'private-path' },
+    verification: { signer: 'cert', checks: [{ name: '吊销状态', status: 'unknown', detail: '无证据' }] },
+    root: 'ca', onlineTime: '', authorization: 'sensitive-value',
+  }
+  const report = buildReport(stamp, state)
+  assert.equal(report.时间戳.serial, stamp.serial)
+  assert.equal(report.原文.匹配, true)
+  assert.equal(report.离线验证.checks[0].status, 'unknown')
+  assert.equal(report.申请响应比对.对象指纹, query.fingerprintSha256)
+  assert.doesNotMatch(JSON.stringify(report), /sensitive-value|private-path|raw-data/)
+  const pdf = { ...stamp, pdf: { fileSha256: 'first', matches: false } }
+  assert.notEqual(stampId(pdf), stampId({ ...pdf, pdf: { fileSha256: 'other' } }))
+  assert.equal(buildReport(pdf, state).申请响应比对, '未比对')
+  assert.equal(buildReport(pdf, state).时间戳.pdf.matches, false)
 })

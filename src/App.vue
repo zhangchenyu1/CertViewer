@@ -146,7 +146,7 @@ async function chooseFiles() {
     const files = await open({
       multiple: true,
       filters: [
-        { name: '证书、时间戳', extensions: ['tsq', 'tsr', 'tst', 'cer', 'crt', 'der', 'pem', 'p7b', 'p7c', 'crl'] },
+        { name: '证书、时间戳与 PDF', extensions: ['tsq', 'tsr', 'tst', 'pdf', 'cer', 'crt', 'der', 'pem', 'p7b', 'p7c', 'crl'] },
         { name: '所有文件', extensions: ['*'] },
       ],
     })
@@ -353,7 +353,7 @@ async function restartApp() {
         <button v-for="item in visibleStamps" :key="stampId(item)" type="button"
           class="item" :class="{ selected: selected === stampId(item) }" :aria-pressed="selected === stampId(item)"
           @click="show(stampId(item))">
-          <strong>{{ stampNames[item.kind] }}</strong>
+          <strong>{{ item.pdf?.kind ?? stampNames[item.kind] }}</strong>
           <span :title="item.source">{{ item.source }}</span>
           <small>{{ formats[item.kind].toUpperCase() }} · {{ item.algorithm || item.statusText }} · {{ item.serial || item.nonce || item.hash.slice(0,12) }}</small>
         </button>
@@ -384,7 +384,7 @@ async function restartApp() {
 
       <div v-if="activeStamp" class="detail-header" :inert="pending">
         <div>
-          <h1>{{ stampNames[activeStamp.kind] }}</h1>
+          <h1>{{ activeStamp.pdf?.kind ?? stampNames[activeStamp.kind] }}</h1>
           <p class="muted">{{ activeStamp.source }} · {{ formats[activeStamp.kind].toUpperCase() }} · RFC 3161</p>
         </div>
         <button class="quiet" @click="removeDocument">移除</button>
@@ -410,7 +410,7 @@ async function restartApp() {
 
       <div v-if="!file && !mode" class="empty">
         <div class="empty-mark" aria-hidden="true"><img :src="icon" width="40" height="40" alt=""></div>
-        <h1>打开证书和时间戳</h1>
+        <h1>打开证书、时间戳或 PDF</h1>
         <p>拖入文件或粘贴 Base64，自动识别 TSQ、TSR、TST 和证书。</p>
         <div class="empty-actions">
           <button class="primary" type="button" @click="chooseFiles" :disabled="!desktop || importing">打开文件</button>
@@ -558,7 +558,7 @@ async function restartApp() {
 
   <dialog ref="help" class="help-dialog" @cancel="updateState === 'installing' && $event.preventDefault()">
     <h2>CertViewer <span class="muted">v{{ version }}</span></h2>
-    <p>支持证书、CRL、TSQ / TSR / TST 时间戳。原文在本地计算摘要，在线操作需单独确认。</p>
+    <p>支持证书、CRL、TSQ / TSR / TST 和 PDF 时间戳。原文在本地计算摘要，在线操作需单独确认。</p>
     <p v-if="!updaterEnabled" class="muted">此构建未配置更新地址。</p>
     <p v-if="updateState === 'checking'" role="status">正在检查更新…</p>
     <p v-if="updateState === 'current'" role="status">当前版本已是最新版。</p>

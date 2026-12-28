@@ -20,7 +20,10 @@ export interface Stamp {
   signerDigest: string | null
   certificateIds: string[]
   verification: Verification
-
+  pdf: null | {
+    kind: string; fileSha256: string; revisionBytes: number; fileBytes: number
+    computedHash: string; matches: boolean
+  }
 }
 
 export interface ServiceResult {
@@ -33,10 +36,15 @@ export const stampNames = { request: '时间戳申请', response: '时间戳响�
 export const formats = { request: 'tsq', response: 'tsr', token: 'tst' }
 export const findingLabels = { pass: '通过', fail: '未通过', unknown: '未确认' }
 
-export function stampId(item: Stamp) { return item.fingerprintSha256 }
+// 相同令牌出现在不同 PDF 或不同修订版中时，必须分别保留各自的原文比对结论。
+export function stampId(stamp: Stamp) {
+  return stamp.pdf
+    ? [stamp.fingerprintSha256, stamp.pdf.fileSha256, stamp.source].join('/')
+    : stamp.fingerprintSha256
+}
 
 export function displayTime(iso: string, utc: boolean) {
-  const date = new Date(Date.parse(iso) + (utc ? 0 : 8 * 3600_000))
+  const date = new Date(Date.parse(iso.replace(/\.\d+Z$/, 'Z')) + (utc ? 0 : 8 * 3600_000))
   return date.toISOString().slice(0, 19).replace('T', ' ') + (iso.match(/\.\d+/)?.[0] ?? '')
 }
 
@@ -71,4 +79,30 @@ export function preferredPair(stamp: Stamp, candidates: Stamp[]) {
   const exact = same.filter(item => item.nonce === stamp.nonce)
   if (exact.length === 1) return stampId(exact[0])
   return same.length === 1 ? stampId(same[0]) : ''
+}
+
+// 仅收集界面已核对的元数据。不要把完整报文、文件路径、原文和网络参数放进报告。
+export function buildReport(stamp: Stamp, state: {
+  version: string; evidence?: Evidence; pair?: Stamp; comparison: Finding[]
+  verification: Verification; root: string; onlineTime: string
+}) {
+  const { evidence, pair, verification } = state
+  return {
+    工具: 'CertViewer ' + state.version, 导出时间: new Date().toISOString(),
+    时间戳: {
+      kind: stamp.kind, source: stamp.source, fingerprintSha256: stamp.fingerprintSha256,
+      status: stamp.status, statusText: stamp.statusText, serial: stamp.serial, genTime: stamp.genTime,
+      policy: stamp.policy, nonce: stamp.nonce, certReq: stamp.certReq,
+      algorithm: stamp.algorithm, hash: stamp.hash, signature: stamp.signature, signerDigest: stamp.signerDigest,
+      certificateIds: stamp.certificateIds, pdf: stamp.pdf,
+    },
+    原文: stamp.pdf ? '见 PDF 摘要绑定' : evidence ? {
+      kind: evidence.kind, algorithm: evidence.algorithm, hash: evidence.hash,
+      匹配: evidence.algorithm === stamp.algorithm && evidence.hash === stamp.hash,
+    } : '未提供',
+    申请响应比对: pair && !stamp.pdf ? { 对象指纹: pair.fingerprintSha256, 结果: state.comparison } : '未比对',
+    离线验证: verification, 指定信任根SHA256: state.root || null,
+    服务端返回的签发时间: state.onlineTime || null,
+    范围: '按分项结果判断。未检查历史吊销状态，未验证 PDF 签署人身份或全部修订。',
+  }
 }

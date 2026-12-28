@@ -4,9 +4,10 @@ import { invoke } from '@tauri-apps/api/core'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import { documentTitle, type CertDocument, type ImportResult } from './model'
 import {
-  comparePair, digestText, displayTime, findingLabels, formats, preferredPair, stampId, stampNames,
+  buildReport, comparePair, digestText, displayTime, findingLabels, formats, preferredPair, stampId, stampNames,
   type Evidence, type Stamp, type Verification,
 } from './stamp'
+import { version } from '../package.json'
 import OriginalInput from './OriginalInput.vue'
 import StampService from './StampService.vue'
 
@@ -38,8 +39,9 @@ const roots = computed(() => props.certificates.filter(item => item.role === 'ca
 const related = computed(() => props.certificates.filter(item =>
   props.stamp?.certificateIds.includes(item.fingerprintSha256) || verification.value?.signer === item.fingerprintSha256))
 const pairs = computed(() => props.stamps.filter(item =>
-  props.stamp?.kind === 'request' ? !!item.genTime : item.kind === 'request'))
-const pairId = ref(props.requested ?? (props.stamp ? preferredPair(props.stamp, pairs.value) : ''))
+  props.stamp?.kind === 'request' ? !!item.genTime && !item.pdf : item.kind === 'request'))
+const pairId = ref(props.stamp?.pdf ? '' : (props.requested ??
+  (props.stamp ? preferredPair(props.stamp, pairs.value) : '')))
 const pair = computed(() => pairs.value.find(item => stampId(item) === pairId.value))
 const comparison = computed(() => {
   if (!props.stamp || !pair.value) return []
@@ -54,7 +56,7 @@ const serial = computed(() => {
 })
 const signed = computed(() => !!props.stamp?.genTime)
 const stampFailure = computed(() => verification.value?.checks.some(check => check.status === 'fail'))
-const hashMismatch = computed(() => evidence.value && !matches.value)
+const hashMismatch = computed(() => props.stamp?.pdf ? !props.stamp.pdf.matches : evidence.value && !matches.value)
 const failedPair = computed(() => comparison.value.some(item => item.status === 'fail'))
 
 watch(selectedRoot, () => { verification.value = props.stamp?.verification })
@@ -104,13 +106,22 @@ function copy(value: string) {
   return task(async () => { await writeText(value); note.value = '已复制' })
 }
 
-function save() {
+function report(stamp: Stamp) {
+  return JSON.stringify(buildReport(stamp, {
+    version, evidence: evidence.value, pair: pair.value, comparison: comparison.value,
+    verification: verification.value ?? stamp.verification,
+    root: verification.value === stamp.verification ? '' : selectedRoot.value,
+    onlineTime: onlineTime.value,
+  }))
+}
+
+function save(asReport: boolean) {
   const stamp = props.stamp
   if (!stamp) return
   return task(async () => {
     const saved = await invoke<boolean>('save_artifact', {
-      format: formats[stamp.kind],
-      content: stamp.derBase64,
+      format: asReport ? 'json' : formats[stamp.kind],
+      content: asReport ? report(stamp) : stamp.derBase64,
     })
     note.value = saved ? '文件已保存' : ''
   })
@@ -155,7 +166,8 @@ function received(result: ImportResult, original?: Evidence, request?: Stamp) {
         <span v-if="stampFailure || hashMismatch || failedPair" class="chip fail">存在未通过项</span>
         <span class="ts-grow"></span>
         <button :disabled="busy" @click="copy(stamp.derBase64)">复制 Base64</button>
-        <button :disabled="busy" @click="save()">保存 {{ formats[stamp.kind].toUpperCase() }}</button>
+        <button :disabled="busy" @click="save(false)">保存 {{ formats[stamp.kind].toUpperCase() }}</button>
+        <button :disabled="busy" @click="save(true)">导出报告</button>
       </div>
       <section v-if="stamp.hash" class="card ts-data">
         <dl class="fields">
@@ -185,7 +197,15 @@ function received(result: ImportResult, original?: Evidence, request?: Stamp) {
           <template v-if="stamp.certReq !== null"><dt>请求返回证书</dt><dd>{{ stamp.certReq ? '是' : '否' }}</dd></template>
         </dl>
       </section>
-      <section v-if="stamp.hash" class="card">
+      <section v-if="stamp.pdf" class="card">
+        <h2>{{ stamp.pdf.kind }} <span class="chip" :class="stamp.pdf.matches ? 'pass' : 'fail'">{{ stamp.pdf.matches ? '摘要一致' : '摘要不一致' }}</span></h2>
+        <p>{{ stamp.pdf.kind === '文档时间戳' ? 'PDF ByteRange 所覆盖字节的摘要' : 'CMS 签名值的摘要' }}</p>
+        <code>{{ stamp.pdf.computedHash }}</code>
+        <p>签名修订版 {{ stamp.pdf.revisionBytes }} 字节 · 当前文件 {{ stamp.pdf.fileBytes }} 字节</p>
+        <p v-if="stamp.pdf.fileBytes > stamp.pdf.revisionBytes" class="caution">文件含后续更新，此时间戳不覆盖后续修订。</p>
+        <p class="muted">本项未验证 PDF 签署人身份与文档签名。</p>
+      </section>
+      <section v-else-if="stamp.hash" class="card">
         <div class="section-header">
           <h2>核对原文</h2>
           <span class="chip" :class="evidence ? matches ? 'pass' : 'fail' : ''">
@@ -197,7 +217,7 @@ function received(result: ImportResult, original?: Evidence, request?: Stamp) {
           {{ evidence.kind }} · {{ evidence.algorithm }} <code>{{ digestText(evidence.hash, base64) }}</code>
         </div>
       </section>
-      <section v-if="stamp.hash" class="card">
+      <section v-if="stamp.hash && !stamp.pdf" class="card">
         <h2>申请与响应比对</h2>
         <select v-model="pairId" aria-label="比对对象">
           <option value="">{{ pairs.length ? '选择比对对象' : '请再打开一份' + (signed ? '时间戳申请' : '响应或令牌') }}</option>
