@@ -178,10 +178,16 @@ fn reply(data: &[u8], op: &Operation) -> Result<ServiceResponse, String> {
             Operation::SearchSerial { .. } | Operation::SearchResponse { .. } => {
                 let rows = result.as_array().ok_or("查询结果应为数组")?;
                 for row in rows {
-                    let serial = scalar(&row["tsSn"]);
-                    if serial.is_empty() {
-                        return Err("记录缺少流水号".into());
-                    }
+                    // 超长流水号以字符串传输，不能把浮点数舍入后的值用作记录标识。
+                    let serial = match &row["tsSn"] {
+                        Value::String(s)
+                            if !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) =>
+                        {
+                            s.clone()
+                        }
+                        Value::Number(n) if n.is_u64() => n.to_string(),
+                        _ => return Err("记录流水号缺失或精度不明".into()),
+                    };
                     let code = scalar(&row["resStatus"]["value"]);
                     let status = match code.as_str() {
                         "1" => "成功",

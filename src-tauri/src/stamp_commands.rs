@@ -20,6 +20,21 @@ pub async fn digest_original(algorithm: String, source: Original) -> Result<Stri
 }
 
 #[tauri::command]
+pub async fn make_request(
+    algorithm: String,
+    hash: String,
+    policy: String,
+    nonce: bool,
+    cert_req: bool,
+) -> Result<ImportResult, String> {
+    run(move || {
+        let bytes = timestamp::request(&algorithm, &hash, &policy, nonce, cert_req)?;
+        Ok(parse_input(&bytes, "本地生成.tsq"))
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn verify_stamp(
     encoded: String,
     extra: Vec<String>,

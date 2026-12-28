@@ -166,3 +166,15 @@ fn fails_closed_on_business_http_and_transport_errors() {
         .is_err()
     );
 }
+
+#[test]
+fn preserves_record_ids_and_rejects_rounded_numbers() {
+    let op = Operation::SearchSerial {
+        serial: SERIAL.into(),
+    };
+    let large = format!(r#"{{"success":true,"code":"SUCCESS","result":[{{"tsSn":{SERIAL}}}]}}"#);
+    assert!(reply(large.as_bytes(), &op).is_err());
+    let digits = "0000000000000000001";
+    let data = success(json!([{"tsSn":digits}]));
+    assert_eq!(reply(&data, &op).unwrap().records[0].serial, digits);
+}

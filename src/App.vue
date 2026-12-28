@@ -334,6 +334,8 @@ async function restartApp() {
       <span>CertViewer</span>
     </div>
     <div class="tools" :inert="pending">
+      <button type="button" :aria-pressed="mode === 'create'" @click="show('', 'create')">新建申请</button>
+      <button type="button" :aria-pressed="mode === 'records'" @click="show('', 'records')">签发记录</button>
       <button class="primary" type="button" @click="chooseFiles" :disabled="!desktop || importing">打开文件</button>
       <button type="button" @click="pasteCertificate" :disabled="!desktop || importing">粘贴导入</button>
       <button class="quiet" type="button" @click="help?.showModal()">帮助</button>

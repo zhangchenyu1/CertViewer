@@ -21,6 +21,10 @@ const emit = defineEmits<{
   pending: [value: boolean]
 }>()
 const evidence = ref<Evidence | undefined>(props.initialEvidence)
+const algorithm = ref('SHA256')
+const policy = ref('')
+const nonce = ref(true)
+const certReq = ref(true)
 const busy = ref(false)
 const error = ref('')
 const note = ref('')
@@ -54,7 +58,7 @@ const hashMismatch = computed(() => evidence.value && !matches.value)
 const failedPair = computed(() => comparison.value.some(item => item.status === 'fail'))
 
 watch(selectedRoot, () => { verification.value = props.stamp?.verification })
-
+watch(algorithm, () => { evidence.value = undefined })
 
 function updateEvidence(value?: Evidence) {
   evidence.value = value
@@ -68,6 +72,17 @@ async function task(operation: () => Promise<void>) {
   try { await operation() }
   catch (e) { error.value = String(e) }
   finally { busy.value = false }
+}
+
+function generate() {
+  const original = evidence.value
+  if (!original || original.algorithm !== algorithm.value) return
+  return task(async () => {
+    const parsed = await invoke<ImportResult>('make_request', {
+      algorithm: algorithm.value, hash: original.hash, policy: policy.value, nonce: nonce.value, certReq: certReq.value,
+    })
+    emit('receive', parsed, original)
+  })
 }
 
 function verify() {
@@ -110,7 +125,29 @@ function received(result: ImportResult, original?: Evidence, request?: Stamp) {
   <div class="stamp-panel">
     <p v-if="error" class="errors" role="alert">{{ error }}</p>
     <p v-else-if="note" class="ts-note" role="status">{{ note }}</p>
-    <template v-if="stamp">
+    <section v-if="mode === 'create'" class="card ts-create">
+      <div class="section-header">
+        <h2>生成时间戳申请</h2><span class="chip">本地生成 · TSQ</span>
+      </div>
+      <p class="muted">先计算原文摘要，再生成申请。生成后可保存或手动提交给时间戳服务。</p>
+      <div class="ts-row">
+        <label>摘要算法
+          <select v-model="algorithm">
+            <option v-for="item in ['SHA256', 'SM3', 'SHA512', 'SHA384', 'SHA1']" :key="item">{{ item }}</option>
+          </select>
+        </label>
+        <label class="ts-grow">策略 OID（选填）<input v-model="policy" placeholder="留空时由 TSA 决定" /></label>
+      </div>
+      <small v-if="algorithm === 'SHA1'" class="caution">SHA-1 仅用于兼容旧系统，新申请建议选 SHA-256 或 SM3。</small>
+      <OriginalInput :algorithm="algorithm" @changed="updateEvidence" />
+      <code v-if="evidence" class="ts-note">{{ evidence.hash }}</code>
+      <div class="ts-row">
+        <label class="ts-checkbox"><input v-model="nonce" type="checkbox" />加入随机数</label>
+        <label class="ts-checkbox"><input v-model="certReq" type="checkbox" />请求返回证书</label>
+        <button class="primary" :disabled="busy || !evidence" @click="generate">生成 TSQ</button>
+      </div>
+    </section>
+    <template v-else-if="stamp">
       <div class="ts-row">
         <span class="chip" :class="{fail: stamp.status !== null && stamp.status > 1}">
           {{ stamp.statusText || (signed ? '独立令牌' : '申请未包含签发时间') }}
@@ -197,7 +234,7 @@ function received(result: ImportResult, original?: Evidence, request?: Stamp) {
         </button>
       </section>
     </template>
-    <StampService v-if="stamp?.kind === 'response' && stamp.hash"
+    <StampService v-if="mode === 'records' || (stamp && stamp.kind !== 'token' && stamp.hash)"
       :stamp="stamp" :evidence="evidence" @receive="received" @verified="onlineTime = $event" @pending="emit('pending',$event)" />
   </div>
 </template>

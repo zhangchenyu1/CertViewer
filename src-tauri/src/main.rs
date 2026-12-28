@@ -71,6 +71,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             stamp_commands::digest_original,
+            stamp_commands::make_request,
             stamp_commands::verify_stamp,
             stamp_commands::tsa_request,
             stamp_commands::stamp_examples,
