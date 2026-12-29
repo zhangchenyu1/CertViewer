@@ -2,14 +2,15 @@
 
 跨平台 X.509 证书与 RFC 3161 时间戳工具。支持 SM2、RSA 和 ECDSA，用于查看证书字段、比对签名与加密双证书、排查 ASN.1 编码。
 
-[下载 0.5.0 预览版](https://github.com/zhangchenyu1/CertViewer/releases/tag/0.5.0-preview.1) · [所有版本](https://github.com/zhangchenyu1/CertViewer/releases) · [发布流程](docs/release.md) · [更新记录](CHANGELOG.md)
+[下载 0.5.1 预览版](https://github.com/zhangchenyu1/CertViewer/releases/tag/0.5.1-preview.1) · [所有版本](https://github.com/zhangchenyu1/CertViewer/releases) · [发布流程](docs/release.md) · [更新记录](CHANGELOG.md)
 
 ## 安装
 
-首次使用请下载 0.5.0 预览版，已包含前面各版的功能。预览版需要手动升级。Windows 安装包尚未签名，macOS 应用没有 Developer ID 签名或公证，系统可能阻止打开。
+首次使用请下载 0.5.1 预览版，已包含前面各版的功能。预览版需要手动升级。Windows 安装包尚未签名，macOS 应用没有 Developer ID 签名或公证，系统可能阻止打开。
 
 | 预览版 | 新增功能 | 安装与启动验收 |
 | --- | --- | --- |
+| [0.5.1](https://github.com/zhangchenyu1/CertViewer/releases/tag/0.5.1-preview.1) | 国密 SignedData 时间戳解析、SM2 验签和国密示例 | [六个环境](https://github.com/zhangchenyu1/CertViewer/actions/runs/52465582605) |
 | [0.5.0](https://github.com/zhangchenyu1/CertViewer/releases/tag/0.5.0-preview.1) | PDF 文档时间戳、签名值时间戳和 JSON 报告 | [六个环境](https://github.com/zhangchenyu1/CertViewer/actions/runs/52243815458) |
 | [0.4.0](https://github.com/zhangchenyu1/CertViewer/releases/tag/0.4.0-preview.1) | 生成申请、在线签发、记录查询和保存回包 | [六个环境](https://github.com/zhangchenyu1/CertViewer/actions/runs/52242066790) |
 | [0.3.0](https://github.com/zhangchenyu1/CertViewer/releases/tag/0.3.0-preview.1) | RSA 与 SM2 离线验签、选择信任根并验证证书链 | [六个环境](https://github.com/zhangchenyu1/CertViewer/actions/runs/52242148141) |
