@@ -16,6 +16,7 @@ export interface Stamp {
   hash: string
   serial: string | null
   genTime: string | null
+  signedDataOid: string | null
   signature: string | null
   signerDigest: string | null
   certificateIds: string[]
@@ -92,6 +93,7 @@ export function buildReport(stamp: Stamp, state: {
     时间戳: {
       kind: stamp.kind, source: stamp.source, fingerprintSha256: stamp.fingerprintSha256,
       status: stamp.status, statusText: stamp.statusText, serial: stamp.serial, genTime: stamp.genTime,
+      signedDataOid: stamp.signedDataOid,
       policy: stamp.policy, nonce: stamp.nonce, certReq: stamp.certReq,
       algorithm: stamp.algorithm, hash: stamp.hash, signature: stamp.signature, signerDigest: stamp.signerDigest,
       certificateIds: stamp.certificateIds, pdf: stamp.pdf,

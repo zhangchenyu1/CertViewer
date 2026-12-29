@@ -25,15 +25,18 @@ test('相同摘要按高精度随机数区分，不自动认定多份无随机�
 })
 
 test('报告仅包含核验元数据，保留精确流水号和未确认项', () => {
-  const stamp = { ...issued, serial: '20123456001234567890123456789101', derBase64: 'raw-data' }
+  const stamp = {
+    ...issued, serial: '20123456001234567890123456789101', derBase64: 'raw-data', signedDataOid: '1.2.156.10197.6.1.4.2.2',
+  }
   const state = {
-    version: '0.5.0', pair: query, comparison: comparePair(query, issued),
+    version: '0.5.1', pair: query, comparison: comparePair(query, issued),
     evidence: { kind: '选择文件', algorithm: 'SHA256', hash: query.hash, path: 'private-path' },
     verification: { signer: 'cert', checks: [{ name: '吊销状态', status: 'unknown', detail: '无证据' }] },
     root: 'ca', onlineTime: '', authorization: 'sensitive-value',
   }
   const report = buildReport(stamp, state)
   assert.equal(report.时间戳.serial, stamp.serial)
+  assert.equal(report.时间戳.signedDataOid, stamp.signedDataOid)
   assert.equal(report.原文.匹配, true)
   assert.equal(report.离线验证.checks[0].status, 'unknown')
   assert.equal(report.申请响应比对.对象指纹, query.fingerprintSha256)

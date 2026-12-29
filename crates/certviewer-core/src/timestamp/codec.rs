@@ -120,7 +120,7 @@ fn oid_bytes(oid: &str) -> Result<Vec<u8>> {
         .to_vec())
 }
 
-// 申请中的 OID、摘要和随机数均有长度上限。
+// 按实际内容长度构造 DER 头，适用于申请字段和验签用的 ContentInfo 外层。
 pub(super) fn encode(tag: u8, data: &[u8]) -> Vec<u8> {
     let mut buffer = vec![tag];
     if data.len() < 128 {

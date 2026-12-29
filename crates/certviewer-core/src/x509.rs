@@ -13,7 +13,7 @@ use x509_parser::{
     x509::{AlgorithmIdentifier, SubjectPublicKeyInfo, X509Name},
 };
 
-const SM2_CURVE: &str = "1.2.156.10197.1.301";
+pub(crate) const SM2_CURVE: &str = "1.2.156.10197.1.301";
 const MAX_REVOCATIONS_PREVIEW: usize = 1000;
 const USAGE_NAMES: [&str; 9] = [
     "digitalSignature",

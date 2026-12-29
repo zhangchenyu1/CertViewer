@@ -183,6 +183,8 @@ function received(result: ImportResult, original?: Evidence, request?: Stamp) {
               <button class="text-button" @click="copy(serial ?? '')">复制</button>
             </dd>
             <dt>令牌签名算法</dt><dd>{{ stamp.signature }} · {{ stamp.signerDigest }}</dd>
+            <dt>令牌封装</dt>
+            <dd>{{ stamp.signedDataOid === '1.2.156.10197.6.1.4.2.2' ? '国密' : 'CMS' }} SignedData · <code>{{ stamp.signedDataOid }}</code></dd>
           </template>
           <dt>{{ stamp.kind === 'request' ? '申请摘要' : '戳内摘要' }}</dt>
           <dd>

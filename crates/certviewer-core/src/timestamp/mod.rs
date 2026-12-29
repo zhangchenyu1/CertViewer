@@ -16,6 +16,7 @@ pub use verify::{Verification, verify_with};
 
 const TST_INFO: &str = "1.2.840.113549.1.9.16.1.4";
 const SIGNED_DATA_OID: &str = "1.2.840.113549.1.7.2";
+const GM_SIGNED_DATA_OID: &str = "1.2.156.10197.6.1.4.2.2";
 
 #[derive(Serialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -33,6 +34,7 @@ pub struct Stamp {
     pub hash: String,
     pub serial: Option<String>,
     pub gen_time: Option<String>,
+    pub signed_data_oid: Option<&'static str>,
     pub signature: Option<String>,
     pub signer_digest: Option<String>,
     pub certificate_ids: Vec<String>,
@@ -40,19 +42,31 @@ pub struct Stamp {
     pub pdf: Option<pdf::Binding>,
 }
 
-fn signed_data(token: Part<'_>) -> Result<Vec<Part<'_>>> {
+// 标准 CMS 保留完整 ContentInfo。国密封装只需借用原始 [0] EXPLICIT 字段供验签使用。
+enum SignedData<'a> {
+    Cms(&'a [u8]),
+    Gm(&'a [u8]),
+}
+
+fn signed_data(token: Part<'_>) -> Result<(SignedData<'_>, Vec<Part<'_>>)> {
     let content = token.fields()?;
-    if content.len() != 2 || content.at(0, 6)?.oid()? != SIGNED_DATA_OID {
-        return Err("需要 CMS SignedData".into());
+    if content.len() != 2 {
+        return Err("SignedData 外层结构不完整".into());
     }
-    let fields = single(content.at(1, 0xa0)?.body)?.fields()?;
+    let wrapper = content.at(1, 0xa0)?;
+    let encoding = match content.at(0, 6)?.oid()?.as_str() {
+        SIGNED_DATA_OID => SignedData::Cms(token.raw),
+        GM_SIGNED_DATA_OID => SignedData::Gm(wrapper.raw),
+        other => return Err(format!("不支持的 SignedData 类型 {other}")),
+    };
+    let fields = single(wrapper.body)?.fields()?;
     fields.at(0, 2)?;
     fields.at(1, 0x31)?;
     fields.at(2, 0x30)?;
     if fields.len() < 4 || fields.last().is_none_or(|v| v.tag() != 0x31) {
         return Err("CMS 签名信息不完整".into());
     }
-    Ok(fields)
+    Ok((encoding, fields))
 }
 
 fn message(stamp: &mut Stamp, field: Part<'_>) -> Result<()> {
@@ -195,7 +209,7 @@ fn gen_time(field: Part<'_>) -> Result<OffsetDateTime> {
 }
 
 struct Token<'a> {
-    raw: &'a [u8],
+    encoding: SignedData<'a>,
     content: Vec<u8>,
     signer: Vec<Part<'a>>,
     certificates: Vec<&'a [u8]>,
@@ -203,7 +217,11 @@ struct Token<'a> {
 }
 
 fn parse_token<'a>(stamp: &mut Stamp, token: Part<'a>) -> Result<Token<'a>> {
-    let cms = signed_data(token)?;
+    let (encoding, cms) = signed_data(token)?;
+    stamp.signed_data_oid = Some(match encoding {
+        SignedData::Cms(_) => SIGNED_DATA_OID,
+        SignedData::Gm(_) => GM_SIGNED_DATA_OID,
+    });
     let eci = cms[2].fields()?;
     if eci.len() != 2 || eci.at(0, 6)?.oid()? != TST_INFO {
         return Err("CMS 内容不是 TSTInfo".into());
@@ -274,7 +292,7 @@ fn parse_token<'a>(stamp: &mut Stamp, token: Part<'a>) -> Result<Token<'a>> {
     );
     stamp.certificate_ids = certs.iter().map(|c| digest_hex(c)).collect();
     Ok(Token {
-        raw: token.raw,
+        encoding,
         content,
         signer,
         certificates: certs,
@@ -322,7 +340,10 @@ fn candidate(data: &[u8]) -> Result<bool> {
         Some(0x30) => {
             fields.len() <= 2 && fields[0].fields()?.first().is_some_and(|f| f.tag() == 2)
         }
-        Some(6) => signed_data(root)?[2].fields()?.at(0, 6)?.oid()? == TST_INFO,
+        Some(6) => {
+            let (_, cms) = signed_data(root)?;
+            cms[2].fields()?.at(0, 6)?.oid()? == TST_INFO
+        }
         _ => false,
     })
 }
@@ -355,4 +376,35 @@ pub(super) fn load(data: &[u8], source: &str) -> Result<ImportResult> {
 
 pub(crate) fn recognize(data: &[u8], source: &str) -> Option<Result<ImportResult>> {
     candidate(data).unwrap_or(false).then(|| load(data, source))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // 只更换测试样本的外层类型，用同一份已签名数据核对两种封装的处理边界。
+    fn with_type(response: &[u8], oid: &str) -> Vec<u8> {
+        let fields = single(response).unwrap().fields().unwrap();
+        let content = fields[1].fields().unwrap();
+        let mut body = oid_der(oid).unwrap();
+        body.extend_from_slice(content[1].raw);
+        let mut result = fields[0].raw.to_vec();
+        result.extend(encode(0x30, &body));
+        encode(0x30, &result)
+    }
+
+    #[test]
+    fn gm_accepts_sm3withsm2_but_not_rsa_or_unknown_content_types() {
+        let sm2 = include_bytes!("../../../../Samples/timestamps/sm2.tsr");
+        let rsa = include_bytes!("../../../../Samples/timestamps/rsa.tsr");
+        for (data, expected) in [(sm2.as_slice(), "pass"), (rsa.as_slice(), "fail")] {
+            let response = with_type(data, GM_SIGNED_DATA_OID);
+            let report = verify_with(&STANDARD.encode(&response), &[], None).unwrap();
+            let signature = report.checks.iter().find(|c| c.name == "令牌签名").unwrap();
+            assert_eq!(signature.status, expected, "{}", signature.detail);
+        }
+        let unknown = with_type(sm2, "1.2.156.10197.6.1.4.2.3");
+        assert!(load(&unknown, "response").is_err());
+        assert!(verify_with(&STANDARD.encode(unknown), &[], None).is_err());
+    }
 }

@@ -8,12 +8,13 @@ use serde::Deserialize;
 use std::{fs::File, io::Read};
 
 type Algorithm = (&'static str, &'static str, fn() -> MessageDigest);
+pub(super) const SM3_OID: &str = "1.2.156.10197.1.401";
 pub(super) const ALGORITHMS: &[Algorithm] = &[
     ("SHA1", "1.3.14.3.2.26", MessageDigest::sha1),
     ("SHA256", "2.16.840.1.101.3.4.2.1", MessageDigest::sha256),
     ("SHA384", "2.16.840.1.101.3.4.2.2", MessageDigest::sha384),
     ("SHA512", "2.16.840.1.101.3.4.2.3", MessageDigest::sha512),
-    ("SM3", "1.2.156.10197.1.401", MessageDigest::sm3),
+    ("SM3", SM3_OID, MessageDigest::sm3),
 ];
 
 pub(super) fn md(algorithm: &str) -> Result<MessageDigest> {

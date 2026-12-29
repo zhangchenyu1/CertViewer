@@ -76,6 +76,18 @@ pub fn stamp_examples() -> ImportResult {
             "sm2-root.pem",
             include_bytes!("../../Samples/timestamps/sm2-root.pem").as_slice(),
         ),
+        (
+            "gm.tsq",
+            include_bytes!("../../Samples/timestamps/gm.tsq").as_slice(),
+        ),
+        (
+            "gm.tsr",
+            include_bytes!("../../Samples/timestamps/gm.tsr").as_slice(),
+        ),
+        (
+            "gm-root.pem",
+            include_bytes!("../../Samples/timestamps/gm-root.pem").as_slice(),
+        ),
     ] {
         result.append(parse_input(data, name));
     }

@@ -16,10 +16,10 @@ extendedKeyUsage=critical,timeStamping
 subjectKeyIdentifier=hash
 authorityKeyIdentifier=keyid
 EOF
-for kind in rsa sm2; do
+for kind in rsa sm2 gm; do
   key=rsa:2048
   digest=sha256
-  if [[ "$kind" == sm2 ]]; then
+  if [[ "$kind" != rsa ]]; then
     key=SM2
     digest=sm3
   fi
@@ -52,10 +52,10 @@ ess_cert_id_chain = no
 ess_cert_id_alg = sha256
 EOF
   openssl ts -query -data original -"$digest" -cert -out "$out/$kind.tsq"
-  if [[ "$kind" == sm2 ]]; then
+  if [[ "$kind" != rsa ]]; then
     openssl pkcs8 -topk8 -nocrypt -in tsa.key -outform DER -out tsa.pk8
     openssl x509 -in tsa.pem -outform DER -out tsa.der
-    java -cp "$BC_CLASSPATH" "$base/SignTimestamp.java" "$out/sm2.tsq" "$out/sm2.tsr"
+    java -cp "$BC_CLASSPATH" "$base/SignTimestamp.java" "$out/$kind.tsq" "$out/$kind.tsr" "$kind"
     continue
   fi
   openssl ts -reply -config tsa.cnf -queryfile "$out/$kind.tsq" -out "$out/$kind.tsr"

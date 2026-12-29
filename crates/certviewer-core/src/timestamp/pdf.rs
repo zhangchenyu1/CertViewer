@@ -94,7 +94,7 @@ fn extract(dict: &Dictionary, file: &[u8], name: &str, fingerprint: &str) -> Res
         let signed = [&file[..a], &file[b..end]].concat();
         bind(value, &signed, "文档时间戳")?;
     } else {
-        let cms = signed_data(value)?;
+        let (_, cms) = signed_data(value)?;
         for signer in parts(cms[cms.len() - 1].body)? {
             let fields = signer.fields()?;
             let index = if fields.get(3).is_some_and(|f| f.tag() == 0xa0) {

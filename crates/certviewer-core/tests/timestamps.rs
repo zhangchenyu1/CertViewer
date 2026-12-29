@@ -6,8 +6,10 @@ use certviewer_core::{
 
 const RSA: &[u8] = include_bytes!("../../../Samples/timestamps/rsa.tsr");
 const SM2: &[u8] = include_bytes!("../../../Samples/timestamps/sm2.tsr");
+const GM: &[u8] = include_bytes!("../../../Samples/timestamps/gm.tsr");
 const RSA_ROOT: &[u8] = include_bytes!("../../../Samples/timestamps/rsa-root.pem");
 const SM2_ROOT: &[u8] = include_bytes!("../../../Samples/timestamps/sm2-root.pem");
+const GM_ROOT: &[u8] = include_bytes!("../../../Samples/timestamps/gm-root.pem");
 const SHA: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
 
 fn stamp(data: &[u8]) -> Stamp {
@@ -75,6 +77,12 @@ fn rsa_sm2_and_explicit_trust_at_signing_time() {
             SM2_ROOT,
             RSA_ROOT,
         ),
+        (
+            GM,
+            include_bytes!("../../../Samples/timestamps/gm.tsq").as_slice(),
+            GM_ROOT,
+            SM2_ROOT,
+        ),
     ] {
         let doc = stamp(bytes);
         assert_eq!(doc.hash, stamp(query).hash);
@@ -115,15 +123,23 @@ fn rsa_sm2_and_explicit_trust_at_signing_time() {
 
 #[test]
 fn detects_content_and_signature_changes() {
-    for (data, signature) in [(RSA, true), (SM2, true), (RSA, false)] {
+    for (data, signature) in [
+        (RSA, true),
+        (SM2, true),
+        (RSA, false),
+        (GM, true),
+        (GM, false),
+    ] {
         let mut bytes = data.to_vec();
         let index = if signature {
             bytes.len() - 1
         } else {
-            bytes
-                .windows(6)
-                .position(|s| s == [0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01])
-                .unwrap()
+            let prefix = if data == GM {
+                [0x66, 0xc7, 0xf0, 0xf4, 0x62, 0xee]
+            } else {
+                [0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01]
+            };
+            bytes.windows(6).position(|s| s == prefix).unwrap()
         };
         bytes[index] ^= 1;
         let doc = stamp(&bytes);
@@ -134,6 +150,37 @@ fn detects_content_and_signature_changes() {
                 .any(|c| c.name == "令牌签名" && c.status == "fail")
         );
     }
+}
+
+#[test]
+fn gm_response_and_standalone_token_keep_their_original_bytes() {
+    use x509_parser::asn1_rs::{Any, FromBer};
+
+    let (_, response) = Any::from_ber(GM).unwrap();
+    let (token, _) = Any::from_ber(response.data).unwrap();
+    for (input, kind) in [(GM, "response"), (token, "token")] {
+        let doc = stamp(input);
+        assert_eq!(doc.kind, kind);
+        assert_eq!(doc.signed_data_oid, Some("1.2.156.10197.6.1.4.2.2"));
+        assert_eq!(doc.signature.as_deref(), Some("SM2"));
+        assert_eq!(doc.signer_digest.as_deref(), Some("SM3"));
+        assert_eq!(
+            doc.hash,
+            calculate("SM3", Original::Text("abc".into())).unwrap()
+        );
+        assert_eq!(STANDARD.decode(&doc.der_base64).unwrap(), input);
+        let pasted = parse_text(&doc.der_base64, "clip").timestamps.remove(0);
+        assert_eq!(pasted.fingerprint_sha256, doc.fingerprint_sha256);
+        assert!(
+            pasted
+                .verification
+                .checks
+                .iter()
+                .any(|c| c.name == "令牌签名" && c.status == "pass")
+        );
+    }
+    assert_eq!(stamp(SM2).signed_data_oid, Some("1.2.840.113549.1.7.2"));
+    assert_ne!(stamp(SM2).fingerprint_sha256, stamp(GM).fingerprint_sha256);
 }
 
 #[test]

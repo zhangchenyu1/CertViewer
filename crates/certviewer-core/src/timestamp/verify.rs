@@ -1,5 +1,10 @@
-use super::{Stamp, TST_INFO, Token, codec::*, envelope, input::digest};
-use crate::{MAX_INPUT_BYTES, decode_base64, digest_hex};
+use super::{
+    SIGNED_DATA_OID, SignedData, Stamp, TST_INFO, Token,
+    codec::*,
+    envelope,
+    input::{SM3_OID, digest},
+};
+use crate::{MAX_INPUT_BYTES, decode_base64, digest_hex, x509::SM2_CURVE};
 use openssl::{
     cms::{CMSOptions, CmsContentInfo},
     stack::Stack,
@@ -153,8 +158,47 @@ fn attributes(token: &Token<'_>, der: &[u8], cert: &X509) -> Result<()> {
     Ok(())
 }
 
-fn signature(token: &Token<'_>, cert: &X509) -> Result<()> {
-    let mut cms = CmsContentInfo::from_der(token.raw).map_err(|_| "无法解码 CMS")?;
+fn check_gm_signer(token: &Token<'_>, der: &[u8]) -> Result<()> {
+    // 约束的是签名人的算法，原文摘要算法由 TSTInfo 独立指定。
+    if token.signer[2].algorithm()? != SM3_OID
+        || !matches!(
+            token.signer[4].algorithm()?.as_str(),
+            SM2_CURVE | "1.2.156.10197.1.501"
+        )
+    {
+        return Err("国密 SignedData 需要 SM2 签名和 SM3 签名摘要".into());
+    }
+    let Ok(([], cert)) = x509_parser::parse_x509_certificate(der) else {
+        return Err("无法读取国密签名证书".into());
+    };
+    let key = &cert.public_key().algorithm;
+    let oid = key.algorithm.to_id_string();
+    let sm2 = oid == SM2_CURVE
+        || (oid == "1.2.840.10045.2.1"
+            && key
+                .parameters
+                .as_ref()
+                .and_then(|p| p.as_oid().ok())
+                .is_some_and(|curve| curve.to_id_string() == SM2_CURVE));
+    if !sm2 {
+        return Err("国密 SignedData 需要 SM2 签名证书".into());
+    }
+    Ok(())
+}
+
+fn signature(token: &Token<'_>, der: &[u8], cert: &X509) -> Result<()> {
+    let mut cms = match token.encoding {
+        SignedData::Cms(raw) => CmsContentInfo::from_der(raw),
+        SignedData::Gm(wrapper) => {
+            check_gm_signer(token, der)?;
+            // OpenSSL 按 ContentInfo 的类型分派解码器。仅在验签时重包外层，
+            // [0] 中的 SignedData、签名属性、签名值及 TSTInfo 全部沿用原始字节。
+            let mut body = oid_der(SIGNED_DATA_OID)?;
+            body.extend_from_slice(wrapper);
+            CmsContentInfo::from_der(&encode(0x30, &body))
+        }
+    }
+    .map_err(|_| "无法解码 CMS")?;
     let mut signer = Stack::new().map_err(|_| "无法建立证书列表")?;
     signer.push(cert.clone()).map_err(|_| "无法加载签名证书")?;
     let mut output = Vec::new();
@@ -292,8 +336,11 @@ pub(super) fn inspect(token: &Token<'_>, extra: &[Vec<u8>], root: Option<&[u8]>)
     );
     report.test(
         "令牌签名",
-        signature(token, &cert),
-        "CMS 签名和内容校验通过",
+        signature(token, der, &cert),
+        match token.encoding {
+            SignedData::Cms(_) => "CMS 签名和内容校验通过",
+            SignedData::Gm(_) => "国密 SignedData 的 SM2 签名和内容校验通过",
+        },
     );
     leaf_checks(&mut report, der, token.at);
     if let Some(root) = root {
