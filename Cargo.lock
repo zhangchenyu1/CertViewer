@@ -453,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "certviewer"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "base64 0.22.1",
  "certviewer-core",
@@ -470,7 +470,7 @@ dependencies = [
 
 [[package]]
 name = "certviewer-core"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "base64 0.22.1",
  "lopdf",

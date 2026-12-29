@@ -143,13 +143,8 @@ function errorText(error: unknown) {
 async function chooseFiles() {
   if (!desktop || importing.value) return
   try {
-    const files = await open({
-      multiple: true,
-      filters: [
-        { name: '证书、时间戳与 PDF', extensions: ['tsq', 'tsr', 'tst', 'pdf', 'cer', 'crt', 'der', 'pem', 'p7b', 'p7c', 'crl'] },
-        { name: '所有文件', extensions: ['*'] },
-      ],
-    })
+    // macOS 会合并所有扩展名过滤器，添加 "*" 仍会禁用无后缀回包。交给本地解析器按内容识别。
+    const files = await open({ multiple: true })
     if (files) await importPaths(Array.isArray(files) ? files : [files])
   } catch (error) {
     importError.value = errorText(error)
@@ -411,7 +406,7 @@ async function restartApp() {
       <div v-if="!file && !mode" class="empty">
         <div class="empty-mark" aria-hidden="true"><img :src="icon" width="40" height="40" alt=""></div>
         <h1>打开证书、时间戳或 PDF</h1>
-        <p>拖入文件或粘贴 Base64，自动识别 TSQ、TSR、TST 和证书。</p>
+        <p>可选择或拖入无扩展名文件，也可粘贴 Base64。按内容识别 TSQ、TSR、TST 和证书。</p>
         <div class="empty-actions">
           <button class="primary" type="button" @click="chooseFiles" :disabled="!desktop || importing">打开文件</button>
           <button type="button" @click="openExamples" :disabled="!desktop || importing">证书示例</button>
